@@ -146,7 +146,7 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                 <div className="flex-1 min-w-0">
                                     <h3 className="font-semibold text-foreground truncate">{group.user.displayName}</h3>
                                     <p className="text-xs text-muted-foreground">
-                                        {formatDistanceToNow(group.statuses[group.statuses.length - 1].timestamp.toDate())}
+                                        {formatDistanceToNow(toSafeDate(group.statuses[group.statuses.length - 1].timestamp))}
                                     </p>
                                 </div>
                             </div>
