@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { FaLock, FaEnvelope, FaShieldAlt, FaUserPlus, FaSignInAlt, FaGoogle } from "react-icons/fa";
 
 export default function Login() {
-    const { currentUser, loginWithEmail, signupWithEmail, loginWithGoogle } = useAuth();
+    const { currentUser, connectionError, loginWithEmail, signupWithEmail, loginWithGoogle } = useAuth();
     const navigate = useNavigate();
     
     // Auth Mode: 'login' | 'register' | 'admin'
@@ -103,6 +103,24 @@ export default function Login() {
                                 : "Sign in to your account to continue."}
                         </p>
                     </div>
+
+                    {connectionError && !status.error && (
+                        <div className="p-4 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-sm font-medium flex flex-col gap-2">
+                            <div className="flex items-start gap-2">
+                                <svg className="w-5 h-5 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                </svg>
+                                <span>{connectionError}</span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => window.location.reload()}
+                                className="self-start text-xs font-semibold underline hover:opacity-80"
+                            >
+                                Retry connection
+                            </button>
+                        </div>
+                    )}
 
                     {status.error && (
                         <div className="p-4 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-sm font-medium flex items-center gap-2">

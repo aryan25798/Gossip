@@ -11,6 +11,7 @@ export function useAuth() {
 export function AuthProvider({ children }) {
     const [currentUser, setCurrentUser] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [connectionError, setConnectionError] = useState(null);
 
     const syncUserData = useCallback(async (authUser) => {
         if (!authUser) {
@@ -20,6 +21,7 @@ export function AuthProvider({ children }) {
         }
 
         try {
+            setConnectionError(null);
             // Fetch profile record from public.users
             let profile = await authService.getUserProfile(authUser.id);
             if (!profile) {
@@ -71,23 +73,60 @@ export function AuthProvider({ children }) {
             }
         } catch (err) {
             console.error('[AuthContext] Failed to sync user data:', err);
+            setConnectionError(err?.message || 'Unable to reach NovaChat backend.');
         } finally {
             setLoading(false);
         }
     }, []);
 
     useEffect(() => {
+        let isMounted = true;
+        let settled = false;
+
+        // Safety timeout so app never stays permanently stuck on Loading screen if Supabase DNS/network fails
+        const timeoutId = setTimeout(() => {
+            if (isMounted && !settled) {
+                console.warn('[AuthContext] Session check timed out; backend may be unreachable or paused.');
+                setConnectionError('Unable to reach authentication server. Your Supabase project may be paused or offline.');
+                setLoading(false);
+            }
+        }, 6000);
+
         // Initial session check
-        supabase.auth.getSession().then(({ data: { session } }) => {
-            syncUserData(session?.user || null);
-        });
+        supabase.auth.getSession()
+            .then(({ data: { session }, error }) => {
+                settled = true;
+                clearTimeout(timeoutId);
+                if (!isMounted) return;
+                if (error) {
+                    console.error('[AuthContext] getSession error:', error);
+                    setConnectionError(error.message || 'Authentication service unreachable.');
+                }
+                syncUserData(session?.user || null);
+            })
+            .catch((err) => {
+                settled = true;
+                clearTimeout(timeoutId);
+                if (!isMounted) return;
+                console.error('[AuthContext] getSession failed:', err);
+                setConnectionError(err?.message || 'Authentication service unreachable.');
+                setCurrentUser(null);
+                setLoading(false);
+            });
 
         // Supabase reactive auth state listener
         const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+            if (!isMounted) return;
+            settled = true;
+            clearTimeout(timeoutId);
             syncUserData(session?.user || null);
         });
 
-        return () => subscription?.unsubscribe();
+        return () => {
+            isMounted = false;
+            clearTimeout(timeoutId);
+            subscription?.unsubscribe();
+        };
     }, [syncUserData]);
 
     const loginWithEmail = async (email, password) => {
@@ -147,13 +186,14 @@ export function AuthProvider({ children }) {
     const value = useMemo(() => ({
         currentUser,
         loading,
+        connectionError,
         loginWithEmail,
         signupWithEmail,
         loginWithGoogle,
         logout,
         updateProfileState,
         refreshUserProfile
-    }), [currentUser, loading, updateProfileState, refreshUserProfile]);
+    }), [currentUser, loading, connectionError, updateProfileState, refreshUserProfile]);
 
     return (
         <AuthContext.Provider value={value}>

@@ -11,6 +11,15 @@
             ]
         },
         {
+            "source": "/(index\\.html)?",
+            "headers": [
+                {
+                    "key": "cache-control",
+                    "value": "no-cache, no-store, must-revalidate"
+                }
+            ]
+        },
+        {
             "source": "/sw.js",
             "headers": [
                 {
@@ -35,7 +44,7 @@
     ],
     "rewrites": [
         {
-            "source": "/(.*)",
+            "source": "/((?!assets/|.*\\.).*)",
             "destination": "/index.html"
         }
     ]
