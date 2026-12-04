@@ -82,6 +82,7 @@ export default defineConfig(({ mode }) => {
       'import.meta.env.VITE_MAPMYINDIA_API_KEY': JSON.stringify(env.VITE_MAPMYINDIA_API_KEY || ''),
       'import.meta.env.VITE_MAPPLS_API_KEY': JSON.stringify(env.VITE_MAPPLS_API_KEY || ''),
       'import.meta.env.VITE_GOOGLE_CLIENT_ID': JSON.stringify(env.VITE_GOOGLE_CLIENT_ID || ''),
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(env.VITE_API_BASE_URL || ''),
     },
     build: {
       target: 'esnext',

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { summarizeChat } from '../services/AIAgentService';
+import { summarizeChat, AiUnconfiguredError } from '../services/AIAgentService';
 import { FaTimes, FaBell, FaBellSlash, FaTrash, FaChevronRight, FaStar, FaShieldAlt, FaFileAlt, FaExternalLinkAlt, FaEnvelope, FaBan, FaArrowLeft, FaPhone, FaUserMinus, FaUserPlus, FaUserClock, FaUserCheck, FaSignOutAlt, FaSearch } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../supabase';
@@ -74,6 +74,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
 
     const [allMessages, setAllMessages] = useState([]);
     const [summary, setSummary] = useState('');
+    const [summaryError, setSummaryError] = useState('');
     const [isSummarizing, setIsSummarizing] = useState(false);
 
     useEffect(() => {
@@ -135,11 +136,16 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
     const handleSummarize = async () => {
         if (allMessages.length === 0) return;
         setIsSummarizing(true);
+        setSummaryError('');
         try {
             const result = await summarizeChat(allMessages);
             setSummary(result);
         } catch (err) {
-            console.error("Summarization failed:", err);
+            if (err instanceof AiUnconfiguredError || err?.code === 'AI_UNCONFIGURED') {
+                setSummaryError(err.message);
+            } else {
+                setSummaryError(err?.message || 'Unable to generate summary.');
+            }
         } finally {
             setIsSummarizing(false);
         }
@@ -369,6 +375,13 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
 
                                                 {isSummarizing ? (
                                                     <div className="text-xs text-primary animate-pulse py-2">Generating insights...</div>
+                                                ) : summaryError ? (
+                                                    <div className="bg-amber-500/10 rounded-lg p-3 border border-amber-500/20 mt-2 relative text-xs text-amber-600 dark:text-amber-400">
+                                                        <button onClick={() => setSummaryError('')} className="float-right ml-2 opacity-70 hover:opacity-100">
+                                                            <FaTimes size={10} />
+                                                        </button>
+                                                        {summaryError}
+                                                    </div>
                                                 ) : summary ? (
                                                     <div className="bg-primary/5 rounded-lg p-3 border border-primary/10 mt-2 relative group">
                                                         <button onClick={() => setSummary('')} className="absolute top-2 right-2 text-text-2 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">

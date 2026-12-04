@@ -1,42 +1,38 @@
 /**
  * NovaChat WebRTC Configuration & ICE Server Manager
- * 
+ *
  * Supports:
- * - Direct P2P media routing via Google Public STUN servers (Free, zero-cost, ~80-85% success on consumer NATs)
- * - Environment-based Coturn / TURN relay fallback via VITE_TURN_SERVER_URL, VITE_TURN_USERNAME, VITE_TURN_CREDENTIAL
- * - Optimal Opus audio constraints (stereo, echo cancellation, noise suppression, auto gain control)
- * - Adaptive 720p/30fps video constraints with front/back camera support
+ * - Backend-proxied dynamic TURN credentials via /api/v1/webrtc/ice-servers (keeps Metered secrets server-side)
+ * - Direct P2P media routing via Google Public STUN servers (Free zero-cost fallback)
+ * - Optional self-hosted Turn env vars for standalone static mode
  */
+import { apiRequest, isApiConfigured } from '../lib/apiClient';
 
 let cachedMeteredServers = null;
 let lastFetchTime = 0;
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour TTL
 
 /**
- * Fetch dynamic ephemeral TURN credentials from Metered.ca REST API
+ * Fetch ephemeral TURN credentials via backend API so Metered API keys stay private.
  */
 export const fetchMeteredCredentials = async () => {
-    const domain = import.meta.env.VITE_METERED_DOMAIN;
-    const apiKey = import.meta.env.VITE_METERED_API_KEY;
-
-    if (!domain || !apiKey) return null;
     if (cachedMeteredServers && (Date.now() - lastFetchTime < CACHE_TTL_MS)) {
         return cachedMeteredServers;
     }
 
-    try {
-        const res = await fetch(`https://${domain}/api/v1/turn/credentials?apiKey=${apiKey}`);
-        if (!res.ok) throw new Error(`Metered API returned ${res.status}`);
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-            cachedMeteredServers = data;
-            lastFetchTime = Date.now();
-            console.log('[WebRTC] Successfully fetched dynamic Metered TURN credentials.');
-            return cachedMeteredServers;
+    if (isApiConfigured) {
+        try {
+            const data = await apiRequest('/webrtc/ice-servers');
+            if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+                cachedMeteredServers = data.iceServers;
+                lastFetchTime = Date.now();
+                return cachedMeteredServers;
+            }
+        } catch {
+            // Fall back cleanly to STUN servers when API is unavailable or unauthenticated
         }
-    } catch (err) {
-        console.warn('[WebRTC] Failed to fetch dynamic Metered credentials, falling back to static config:', err);
     }
+
     return null;
 };
 

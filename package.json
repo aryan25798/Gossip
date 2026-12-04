@@ -9,10 +9,14 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace=@gossip/web",
-    "build": "npm run build --workspace=@gossip/web",
+    "dev:api": "npm run dev --workspace=@gossip/api",
+    "build:shared": "npm run build --workspace=@gossip/shared",
+    "build:api": "npm run build --workspace=@gossip/shared && npm run build --workspace=@gossip/api",
+    "build": "npm run build --workspace=@gossip/shared && npm run build --workspace=@gossip/web",
     "preview": "npm run preview --workspace=@gossip/web",
     "lint": "eslint .",
-    "typecheck": "npm run typecheck --workspace=@gossip/shared && npm run typecheck --workspace=@gossip/web"
+    "typecheck": "npm run typecheck --workspace=@gossip/shared && npm run typecheck --workspace=@gossip/api && npm run typecheck --workspace=@gossip/web",
+    "test:api": "npm run build --workspace=@gossip/shared && npm run test --workspace=@gossip/api"
   },
   "dependencies": {
     "@gossip/shared": "*",

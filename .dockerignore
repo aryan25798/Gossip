@@ -1,0 +1,15 @@
+node_modules
+dist
+dev-dist
+.git
+.env
+.env.*
+!.env.example
+!.env.production.example
+apps/web/dist
+apps/api/dist
+packages/shared/dist
+server
+scratch
+test-results
+*.log

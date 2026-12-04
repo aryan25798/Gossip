@@ -1,2 +1,2 @@
-export * from './constants/index';
-export * from './types/domain';
+export * from './constants/index.js';
+export * from './types/domain.js';

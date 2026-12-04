@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import ChatList from "./ChatList";
 import { Avatar } from "./ui/Avatar";
 import { Button } from "./ui/Button";
@@ -9,7 +9,7 @@ import { BiCommentDetail } from "react-icons/bi";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import CreateGroupModal from "./CreateGroupModal";
-import { createGeminiChat } from "../services/chatService";
+import AiAssistantModal from "./AiAssistantModal";
 import { cn } from "../lib/utils";
 
 const Sidebar = React.memo(() => {
@@ -17,8 +17,8 @@ const Sidebar = React.memo(() => {
     const { theme, toggleTheme } = useTheme();
     const [showMenu, setShowMenu] = useState(false);
     const [showGroupModal, setShowGroupModal] = useState(false);
+    const [showAiModal, setShowAiModal] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
-    const navigate = useNavigate();
 
     const handleLogout = async () => {
         try {
@@ -28,17 +28,9 @@ const Sidebar = React.memo(() => {
         }
     };
 
-    const handleCreateGeminiChat = async () => {
+    const handleOpenAiAssistant = () => {
         if (!currentUser) return;
-        try {
-            const chatId = await createGeminiChat(currentUser.uid);
-            setSearchTerm("");
-            if (chatId) {
-                navigate(`/c/${chatId}`);
-            }
-        } catch (error) {
-            console.error("Failed to start Gemini chat", error);
-        }
+        setShowAiModal(true);
     };
 
     return (
@@ -58,7 +50,7 @@ const Sidebar = React.memo(() => {
                             <BiCommentDetail className="w-5 h-5" />
                         </Button>
                     </Link>
-                    <Button variant="ghost" size="icon" className="rounded-full" title="Ask AI" onClick={handleCreateGeminiChat}>
+                    <Button variant="ghost" size="icon" className="rounded-full" title="Ask AI" onClick={handleOpenAiAssistant}>
                         <span className="text-lg">✨</span>
                     </Button>
                     <Button variant="ghost" size="icon" className="rounded-full" title="Toggle Theme" onClick={toggleTheme}>
@@ -82,7 +74,7 @@ const Sidebar = React.memo(() => {
             <div className="md:hidden h-14 px-4 flex items-center justify-between glass border-b border-border/50 shrink-0">
                 <h1 className="text-xl font-bold text-primary">Nova</h1>
                 <div className="flex gap-2 relative">
-                    <Button variant="ghost" size="icon" className="rounded-full" title="Ask AI" onClick={handleCreateGeminiChat}>
+                    <Button variant="ghost" size="icon" className="rounded-full" title="Ask AI" onClick={handleOpenAiAssistant}>
                         <span className="text-lg">✨</span>
                     </Button>
                     <Link to="/contacts">
@@ -165,6 +157,7 @@ const Sidebar = React.memo(() => {
                     </div>
                 </div>
             )}
+            {showAiModal && <AiAssistantModal onClose={() => setShowAiModal(false)} />}
         </div>
     );
 });

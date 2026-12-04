@@ -1,0 +1,127 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import { parseEnv, type AppConfig } from './config/env.js';
+import { registerErrorHandlers } from './plugins/errorHandler.js';
+import { registerSecurityPlugins } from './plugins/security.js';
+import { createSupabaseBackend, type SupabaseBackend } from './plugins/supabase.js';
+import { buildAuthMiddleware } from './middleware/auth.js';
+
+import { createUsersRepository } from './repositories/users.repo.js';
+import { createChatsRepository } from './repositories/chats.repo.js';
+import { createNotificationsRepository } from './repositories/notifications.repo.js';
+import { createStatusesRepository } from './repositories/statuses.repo.js';
+import { createAdminRepository } from './repositories/admin.repo.js';
+
+import { createAiService } from './services/ai.service.js';
+import { createWebRtcService } from './services/webrtc.service.js';
+import { createMediaService } from './services/media.service.js';
+import { createUserService } from './services/user.service.js';
+import { createChatService } from './services/chat.service.js';
+import { createAdminService } from './services/admin.service.js';
+
+import { createHealthController } from './controllers/health.controller.js';
+import { registerV1Routes } from './routes/v1/index.js';
+import { WebSocketGateway } from './websocket/gateway.js';
+
+export interface BuildAppOptions {
+    config?: AppConfig;
+    supabase?: SupabaseBackend;
+    fetchFn?: typeof fetch;
+    enableWebSocket?: boolean;
+}
+
+export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
+    const appConfig = options.config ?? parseEnv();
+    const supabase = options.supabase ?? createSupabaseBackend(appConfig);
+    const fetchFn = options.fetchFn ?? fetch;
+
+    const app = Fastify({
+        logger: {
+            level: appConfig.logLevel,
+            redact: {
+                paths: [
+                    'req.headers.authorization',
+                    'req.headers.cookie',
+                    'req.headers["x-api-key"]',
+                    '*.apiKey',
+                    '*.token',
+                    '*.password',
+                    '*.secret',
+                ],
+                censor: '[REDACTED]',
+            },
+        },
+        trustProxy: true,
+    });
+
+    await registerSecurityPlugins(app, appConfig);
+    registerErrorHandlers(app, appConfig);
+
+    // Repositories
+    const usersRepo = createUsersRepository(supabase);
+    const chatsRepo = createChatsRepository(supabase);
+    const notificationsRepo = createNotificationsRepository(supabase);
+    const statusesRepo = createStatusesRepository(supabase);
+    const adminRepo = createAdminRepository(supabase);
+
+    // Auth & RBAC Middleware
+    const { authenticate, requireAdmin, requireSuperAdmin } = buildAuthMiddleware({
+        supabase,
+        findUserById: (userId) => usersRepo.findAuthUserById(userId),
+    });
+
+    // Domain Services
+    const aiService = createAiService({ config: appConfig, fetchFn });
+    const webRtcService = createWebRtcService(appConfig, fetchFn);
+    const mediaService = createMediaService({
+        supabase,
+        chatsRepo,
+        maxUploadBytes: appConfig.maxUploadBytes,
+    });
+    const userService = createUserService(usersRepo);
+    const chatService = createChatService(chatsRepo);
+    const adminService = createAdminService(adminRepo, supabase);
+
+    // Root Liveness Probe (matches Dockerfile / Render / Koyeb health checks)
+    const healthController = createHealthController(appConfig, supabase);
+    app.get('/health', healthController.liveness);
+
+    // WebSocket Gateway
+    if (options.enableWebSocket !== false) {
+        const wsGateway = new WebSocketGateway({
+            supabase,
+            usersRepo,
+            chatsRepo,
+            chatService,
+        });
+        await wsGateway.register(app);
+    }
+
+    // Versioned API Routes (/api/v1/*)
+    await app.register(
+        async (v1Scope) => {
+            await registerV1Routes(v1Scope, {
+                appConfig,
+                supabase,
+                authenticate,
+                requireAdmin,
+                requireSuperAdmin,
+                aiService,
+                webRtcService,
+                mediaService,
+                userService,
+                chatService,
+                adminService,
+                notificationsRepo,
+                statusesRepo,
+                usersRepo,
+            });
+        },
+        { prefix: '/api/v1' }
+    );
+
+    app.addHook('onClose', async () => {
+        await supabase.close();
+    });
+
+    return app;
+}
