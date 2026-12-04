@@ -375,16 +375,17 @@ export const chatService = {
 
     // 5. Delete message (Delete for me vs Delete for everyone)
     deleteMessage: async (chatId, messageId, mode = 'everyone', currentUserId = null) => {
+        if (!messageId || !currentUserId) return false;
         try {
             if (mode === 'everyone') {
-                // WhatsApp-style soft delete: preserve row but mark deleted
+                // WhatsApp-style soft delete: enforce sender ownership
                 const { error } = await supabase
                     .from('messages')
                     .update({
                         is_deleted: true,
                         content: 'This message was deleted'
                     })
-                    .eq('id', messageId);
+                    .match({ id: messageId, sender_id: currentUserId });
                 if (error) throw error;
             } else {
                 // Delete for me: append current user ID to deleted_for array

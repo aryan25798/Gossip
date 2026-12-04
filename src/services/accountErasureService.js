@@ -1,36 +1,89 @@
 import { supabase } from '../supabase';
 
+async function purgeUserStorage(targetUserId) {
+    const bucket = supabase.storage.from('novachat-media');
+    const pathsToDelete = new Set();
+
+    try {
+        const { data: avatarFiles } = await bucket.list('avatars', { search: targetUserId });
+        if (avatarFiles?.length) {
+            avatarFiles.forEach(f => pathsToDelete.add(`avatars/${f.name}`));
+        }
+    } catch (err) {
+        console.warn(`[AccountErasure] Avatar storage listing failed for ${targetUserId}:`, err);
+    }
+
+    try {
+        const { data: statusFiles } = await bucket.list(`status/${targetUserId}`);
+        if (statusFiles?.length) {
+            statusFiles.forEach(f => pathsToDelete.add(`status/${targetUserId}/${f.name}`));
+        }
+    } catch (err) {
+        console.warn(`[AccountErasure] Status storage listing failed for ${targetUserId}:`, err);
+    }
+
+    try {
+        const { data: mediaMsgs } = await supabase
+            .from('messages')
+            .select('media_url')
+            .eq('sender_id', targetUserId)
+            .not('media_url', 'is', null)
+            .limit(500);
+
+        if (mediaMsgs?.length) {
+            const marker = '/storage/v1/object/public/novachat-media/';
+            for (const row of mediaMsgs) {
+                const idx = row.media_url?.indexOf(marker);
+                if (idx !== -1 && idx !== undefined) {
+                    pathsToDelete.add(row.media_url.slice(idx + marker.length));
+                }
+            }
+        }
+    } catch (err) {
+        console.warn(`[AccountErasure] Chat media discovery failed for ${targetUserId}:`, err);
+    }
+
+    if (pathsToDelete.size > 0) {
+        try {
+            await bucket.remove(Array.from(pathsToDelete));
+        } catch (err) {
+            console.warn(`[AccountErasure] Storage object deletion warning for ${targetUserId}:`, err);
+        }
+    }
+}
+
+async function resolveAdminActor(executingAdmin) {
+    const adminId = executingAdmin?.id || executingAdmin?.uid || null;
+    const adminEmail = executingAdmin?.email || null;
+    if (adminId && adminEmail) {
+        return { adminId, adminEmail };
+    }
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user?.id) {
+        throw new Error('Authenticated administrator session required for account erasure.');
+    }
+    return { adminId: user.id, adminEmail: user.email || '' };
+}
+
 export const accountErasureService = {
     /**
      * Complete account erasure for a single user
-     * 1. Remove owned files via Supabase Storage API (avatars, attachments)
+     * 1. Remove owned files via Supabase Storage API (avatars, statuses, chat media)
      * 2. Atomic deletion across auth.users and public.* tables via PostgreSQL RPC
      * 3. Record audit log
      */
     eraseAccount: async (targetUserId, executingAdmin = null) => {
         if (!targetUserId) throw new Error('Target user ID is required');
 
+        const { adminId, adminEmail } = await resolveAdminActor(executingAdmin);
+
         // Safety: Prevent admin from nuking themselves
-        if (executingAdmin && (executingAdmin.id === targetUserId || executingAdmin.uid === targetUserId)) {
+        if (adminId === targetUserId) {
             throw new Error('Self-destruction blocked: Cannot permanently erase your own administrator account.');
         }
 
-        const adminId = executingAdmin?.id || executingAdmin?.uid || null;
-        const adminEmail = executingAdmin?.email || 'admin@system.com';
-
         // 1. Delete user files from Supabase Storage using Storage API
-        try {
-            const { data: avatarFiles } = await supabase.storage
-                .from('novachat-media')
-                .list('avatars', { search: targetUserId });
-
-            if (avatarFiles && avatarFiles.length > 0) {
-                const pathsToDelete = avatarFiles.map(f => `avatars/${f.name}`);
-                await supabase.storage.from('novachat-media').remove(pathsToDelete);
-            }
-        } catch (storageErr) {
-            console.warn('[AccountErasure] Non-critical storage cleanup warning:', storageErr);
-        }
+        await purgeUserStorage(targetUserId);
 
         // 2. Execute atomic database erasure RPC
         const { data, error } = await supabase.rpc('erase_user_account', {
@@ -55,24 +108,14 @@ export const accountErasureService = {
             return { success: true, total_requested: 0, success_count: 0, fail_count: 0 };
         }
 
-        const adminId = executingAdmin?.id || executingAdmin?.uid || null;
-        const adminEmail = executingAdmin?.email || 'admin@system.com';
+        const { adminId, adminEmail } = await resolveAdminActor(executingAdmin);
 
         // Filter out executing admin if inadvertently included
         const filteredIds = targetUserIds.filter(id => id !== adminId);
 
-        // 1. Clean up storage files in parallel chunks
+        // 1. Clean up storage files
         for (const uid of filteredIds) {
-            try {
-                const { data: files } = await supabase.storage
-                    .from('novachat-media')
-                    .list('avatars', { search: uid });
-                if (files && files.length > 0) {
-                    await supabase.storage.from('novachat-media').remove(files.map(f => `avatars/${f.name}`));
-                }
-            } catch (err) {
-                console.warn(`[AccountErasure] Storage cleanup skipped for ${uid}`);
-            }
+            await purgeUserStorage(uid);
         }
 
         // 2. Execute bulk database RPC

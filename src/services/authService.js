@@ -37,8 +37,18 @@ export const authService = {
         });
         if (error) throw error;
 
-        // Update last seen
         if (data.user) {
+            const { data: profile } = await supabase
+                .from('users')
+                .select('is_banned')
+                .eq('id', data.user.id)
+                .maybeSingle();
+
+            if (profile?.is_banned) {
+                await supabase.auth.signOut();
+                throw new Error('Your account has been suspended by an administrator.');
+            }
+
             await supabase.from('users').update({
                 last_seen_at: new Date().toISOString()
             }).eq('id', data.user.id);
@@ -92,7 +102,16 @@ export const authService = {
 
     // 7. Upload profile avatar to Supabase Storage
     uploadProfilePhoto: async (userId, file) => {
-        const ext = file.name.split('.').pop();
+        const allowedAvatarMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+        if (!file || !allowedAvatarMimes.includes(file.type)) {
+            throw new Error('Only JPEG, PNG, WebP, or GIF images are allowed for avatars.');
+        }
+        if (file.size === 0 || file.size > 5 * 1024 * 1024) {
+            throw new Error('Avatar image must be between 1 byte and 5MB.');
+        }
+
+        const extMap = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+        const ext = extMap[file.type] || 'jpg';
         const filePath = `avatars/${userId}_${Date.now()}.${ext}`;
 
         const { error: uploadError } = await supabase.storage

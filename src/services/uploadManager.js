@@ -1,15 +1,12 @@
 import * as tus from 'tus-js-client';
-import { supabase } from '../supabase';
-
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://fijjtocoiaumfxzdjxbi.supabase.co';
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZpamp0b2NvaWF1bWZ4emRqeGJpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ3MjczMDgsImV4cCI6MjExMDMwMzMwOH0.YIbmTT6kSvmWn5XKx5lXRLWvN2IBpoLexii9pq7QpHE';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY, isSupabaseConfigured } from '../supabase';
 
 export const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB (Supabase tier cap)
 export const DEFAULT_CHUNK_SIZE = 6 * 1024 * 1024; // 6MB (Supabase optimal TUS chunk)
 
 export const ALLOWED_MIME_TYPES = [
-    // Images
-    'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/svg+xml',
+    // Images (raster only — SVG blocked to prevent stored XSS in public buckets)
+    'image/jpeg', 'image/png', 'image/webp', 'image/gif',
     // Videos
     'video/mp4', 'video/webm', 'video/quicktime', 'video/x-msvideo',
     // Audio
@@ -40,6 +37,9 @@ export class UploadManager {
         if (file.size === 0) {
             throw new Error('Zero-byte empty files cannot be uploaded.');
         }
+        if (file.type && !ALLOWED_MIME_TYPES.includes(file.type)) {
+            throw new Error(`Unsupported or unsafe file type (${file.type}).`);
+        }
         return true;
     }
 
@@ -51,11 +51,17 @@ export class UploadManager {
         signal = null,
         uploadId = null
     }) {
+        if (!isSupabaseConfigured) {
+            throw new Error('Supabase storage is not configured.');
+        }
         this.validateFile(file);
 
         const id = uploadId || `upl_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
         const session = (await supabase.auth.getSession()).data.session;
-        const authToken = session?.access_token || SUPABASE_ANON_KEY;
+        const authToken = session?.access_token;
+        if (!authToken) {
+            throw new Error('Authentication required before uploading media.');
+        }
 
         return new Promise((resolve, reject) => {
             const upload = new tus.Upload(file, {

@@ -42,25 +42,32 @@ export const notificationService = {
         };
     },
 
-    // 2. Mark notification as read
-    markAsRead: async (notificationId) => {
-        return supabase.from('notifications').update({ is_read: true }).eq('id', notificationId);
+    // 2. Mark notification as read (scoped by owner when provided)
+    markAsRead: async (notificationId, userId = null) => {
+        let query = supabase.from('notifications').update({ is_read: true }).eq('id', notificationId);
+        if (userId) query = query.eq('user_id', userId);
+        return query;
     },
 
     // 3. Mark all as read
     markAllAsRead: async (userId) => {
+        if (!userId) return;
         return supabase.from('notifications').update({ is_read: true }).eq('user_id', userId);
     },
 
-    // 4. Delete notification
-    deleteNotification: async (notificationId) => {
-        return supabase.from('notifications').delete().eq('id', notificationId);
+    // 4. Delete notification (scoped by owner when provided)
+    deleteNotification: async (notificationId, userId = null) => {
+        let query = supabase.from('notifications').delete().eq('id', notificationId);
+        if (userId) query = query.eq('user_id', userId);
+        return query;
     },
 
-    // 5. Bulk delete notifications
-    bulkDeleteNotifications: async (ids = []) => {
+    // 5. Bulk delete notifications (scoped by owner when provided)
+    bulkDeleteNotifications: async (ids = [], userId = null) => {
         if (!ids.length) return;
-        return supabase.from('notifications').delete().in('id', ids);
+        let query = supabase.from('notifications').delete().in('id', ids);
+        if (userId) query = query.eq('user_id', userId);
+        return query;
     },
 
     // 6. Subscribe to real-time notifications

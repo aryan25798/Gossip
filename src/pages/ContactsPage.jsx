@@ -307,35 +307,6 @@ const ContactsPage = () => {
                 </div>
             )}
 
-            {/* ADMIN DEBUG MENU */}
-            {(currentUser?.superAdmin || currentUser?.isAdmin) && (
-                <div className="px-4 py-2 bg-red-500/5 mt-1 mx-2 rounded-lg border border-red-500/20">
-                    <h3 className="text-[10px] uppercase font-bold text-red-500 mb-2 tracking-wider">Admin Zone</h3>
-                    <Button
-                        onClick={async () => {
-                            if (window.confirm("⚠️ DANGER ZONE ⚠️\n\nThis will delete ALL users, chats, and messages (except your account).\n\nAre you sure you want to RESET THE APP?")) {
-                                if (window.confirm("Really? There is no undo.")) {
-                                    const toast = (await import('react-hot-toast')).default;
-                                    const toastId = toast.loading("Resetting data...");
-                                    try {
-                                        const { supabase } = await import('../supabase');
-                                        await supabase.from('messages').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-                                        await supabase.from('conversations').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-                                        toast.success("Reset Complete!", { id: toastId });
-                                        window.location.reload();
-                                    } catch (e) {
-                                        toast.error("Reset Failed: " + e.message, { id: toastId });
-                                    }
-                                }
-                            }
-                        }}
-                        className="w-full bg-red-600 hover:bg-red-700 text-white text-xs h-8"
-                    >
-                        ⛔ FACTORY RESET APP
-                    </Button>
-                </div>
-            )}
-
             {/* List Content */}
             <div style={{ flex: '1 1 auto', minHeight: "400px", height: '100%' }} className="bg-surface relative overflow-hidden">
                 {loading && displayData.length === 0 ? (

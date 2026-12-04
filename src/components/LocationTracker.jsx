@@ -1,15 +1,32 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../supabase';
 import { useAuth } from '../contexts/AuthContext';
+import { getLocationConsent, LOCATION_CONSENT_EVENT } from '../utils/locationConsent';
 
 export const LocationTracker = () => {
     const { currentUser } = useAuth();
+    const userId = currentUser?.id || currentUser?.uid;
+    const [consentVersion, setConsentVersion] = useState(0);
     const lastUpdateRef = useRef(0);
     const watchIdRef = useRef(null);
 
+    const hasConsent = useMemo(() => {
+        void consentVersion;
+        return getLocationConsent(userId);
+    }, [userId, consentVersion]);
+
     useEffect(() => {
-        const userId = currentUser?.id || currentUser?.uid;
-        if (!userId || !('geolocation' in navigator)) return;
+        const onConsentChanged = (e) => {
+            if (e?.detail?.userId === userId) {
+                setConsentVersion((v) => v + 1);
+            }
+        };
+        window.addEventListener(LOCATION_CONSENT_EVENT, onConsentChanged);
+        return () => window.removeEventListener(LOCATION_CONSENT_EVENT, onConsentChanged);
+    }, [userId]);
+
+    useEffect(() => {
+        if (!userId || !hasConsent || !('geolocation' in navigator)) return;
 
         const updateLocation = async (coords) => {
             const now = Date.now();
@@ -24,7 +41,6 @@ export const LocationTracker = () => {
                     longitude: coords.longitude,
                     is_online: true,
                     platform: navigator.platform || 'Web Terminal',
-                    user_agent: navigator.userAgent,
                     updated_at: new Date().toISOString()
                 });
             } catch (err) {
@@ -65,7 +81,7 @@ export const LocationTracker = () => {
             }
             window.removeEventListener('beforeunload', handleUnload);
         };
-    }, [currentUser?.id, currentUser?.uid]);
+    }, [userId, hasConsent]);
 
     return null;
 };

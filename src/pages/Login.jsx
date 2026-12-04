@@ -19,16 +19,14 @@ export default function Login() {
 
     useEffect(() => {
         if (currentUser && currentUser.claimsSettled) {
-            const isAdmin = !!currentUser.isAdmin || currentUser.role === 'admin' || currentUser.role === 'superAdmin' || currentUser.email === 'admin@novachat.app';
-            if (isAdmin && (mode === 'admin' || window.location.search.includes('mode=admin'))) {
-                navigate("/admin", { replace: true });
-            } else if (isAdmin) {
+            const isAdmin = !!currentUser.isAdmin || !!currentUser.superAdmin || currentUser.role === 'admin' || currentUser.role === 'superAdmin';
+            if (isAdmin) {
                 navigate("/admin", { replace: true });
             } else {
                 navigate("/", { replace: true });
             }
         }
-    }, [currentUser, navigate, mode]);
+    }, [currentUser, navigate]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -192,7 +190,7 @@ export default function Login() {
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     className="block w-full pl-10 pr-3 py-3 border border-border rounded-xl bg-surface focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none"
-                                    placeholder={mode === 'admin' ? "admin@novachat.app" : "name@example.com"}
+                                    placeholder="name@example.com"
                                 />
                             </div>
                         </div>
@@ -252,7 +250,7 @@ export default function Login() {
                                         Sign up
                                     </button>
                                 </p>
-                                <button onClick={() => { setMode('admin'); setEmail('admin@novachat.app'); setStatus({ error: "", success: "" }); }} className="text-xs text-muted-foreground hover:text-primary transition-colors">
+                                <button onClick={() => { setMode('admin'); setEmail(''); setStatus({ error: "", success: "" }); }} className="text-xs text-muted-foreground hover:text-primary transition-colors">
                                     Switch to Administrator Login
                                 </button>
                             </>

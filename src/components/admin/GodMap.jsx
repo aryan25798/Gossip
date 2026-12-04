@@ -69,7 +69,7 @@ export const GodMap = () => {
         return localStorage.getItem('novachat_mmi_key') ||
             import.meta.env.VITE_MAPMYINDIA_API_KEY ||
             import.meta.env.VITE_MAPPLS_API_KEY ||
-            'dtbcmezcuovukpygcuegiuimtvizaohaamid';
+            '';
     });
     const [inputKey, setInputKey] = useState(mmiKey);
     const [mmiTestStatus, setMmiTestStatus] = useState(null); // { testing, valid, error }

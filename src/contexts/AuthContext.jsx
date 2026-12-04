@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { supabase } from '../supabase';
+import { supabase, isSupabaseConfigured } from '../supabase';
 import { authService } from '../services/authService';
 
 const AuthContext = createContext();
@@ -31,10 +31,17 @@ export function AuthProvider({ children }) {
                     email: authUser.email,
                     display_name: displayName,
                     searchable_name: displayName.toLowerCase(),
-                    role: authUser.email === 'admin@novachat.app' ? 'superAdmin' : 'user',
+                    role: 'user',
                     last_seen_at: new Date().toISOString()
                 }).select().maybeSingle();
                 profile = data;
+            }
+
+            if (profile?.is_banned) {
+                await supabase.auth.signOut();
+                setCurrentUser(null);
+                setConnectionError('Your account has been suspended by an administrator.');
+                return;
             }
 
             const isAdmin = profile?.role === 'admin' || profile?.role === 'superAdmin';
@@ -50,27 +57,13 @@ export function AuthProvider({ children }) {
                 photoURL: activePhoto,
                 aboutStatus: profile?.about_status || 'Hey there! I am using NovaChat.',
                 role: profile?.role || 'user',
+                isBanned: Boolean(profile?.is_banned),
                 isAdmin,
                 superAdmin: isSuperAdmin,
                 claimsSettled: true
             };
 
             setCurrentUser(mergedUser);
-
-            // Update user location in background
-            if (navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(async (pos) => {
-                    await supabase.from('user_locations').upsert({
-                        user_id: authUser.id,
-                        latitude: pos.coords.latitude,
-                        longitude: pos.coords.longitude,
-                        is_online: true,
-                        platform: navigator.platform,
-                        user_agent: navigator.userAgent,
-                        updated_at: new Date().toISOString()
-                    });
-                }, () => {});
-            }
         } catch (err) {
             console.error('[AuthContext] Failed to sync user data:', err);
             setConnectionError(err?.message || 'Unable to reach NovaChat backend.');
@@ -80,6 +73,12 @@ export function AuthProvider({ children }) {
     }, []);
 
     useEffect(() => {
+        if (!isSupabaseConfigured) {
+            setConnectionError('Supabase environment variables are not configured.');
+            setLoading(false);
+            return;
+        }
+
         let isMounted = true;
         let settled = false;
 

@@ -65,10 +65,10 @@ export default defineConfig(({ mode }) => {
       })
     ],
     define: {
-      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(env.VITE_SUPABASE_URL || "https://fijjtocoiaumfxzdjxbi.supabase.co"),
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(env.VITE_SUPABASE_URL || ""),
       'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(env.VITE_SUPABASE_ANON_KEY || ""),
-      'import.meta.env.VITE_MAPMYINDIA_API_KEY': JSON.stringify(env.VITE_MAPMYINDIA_API_KEY || "dtbcmezcuovukpygcuegiuimtvizaohaamid"),
-      'import.meta.env.VITE_MAPPLS_API_KEY': JSON.stringify(env.VITE_MAPPLS_API_KEY || "dtbcmezcuovukpygcuegiuimtvizaohaamid"),
+      'import.meta.env.VITE_MAPMYINDIA_API_KEY': JSON.stringify(env.VITE_MAPMYINDIA_API_KEY || ""),
+      'import.meta.env.VITE_MAPPLS_API_KEY': JSON.stringify(env.VITE_MAPPLS_API_KEY || ""),
       'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(env.VITE_GOOGLE_MAPS_API_KEY || "")
     },
     build: {

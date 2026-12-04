@@ -26,16 +26,22 @@ export const AdminDashboard = () => {
     const navigate = useNavigate();
     const { logout, currentUser } = useAuth();
 
+    const isAuthorizedAdmin = Boolean(
+        currentUser &&
+        (currentUser.role === 'admin' || currentUser.role === 'superAdmin' || !!currentUser.isAdmin || !!currentUser.superAdmin)
+    );
+
     // Security Gate Check
     useEffect(() => {
-        if (currentUser) {
-            const isAdmin = currentUser.role === 'admin' || currentUser.role === 'superAdmin' || !!currentUser.isAdmin;
-            if (!isAdmin) {
-                console.warn('[AdminSecurity] Non-administrative identity detected. Access terminated.');
-                navigate('/', { replace: true });
-            }
+        if (currentUser && !isAuthorizedAdmin) {
+            console.warn('[AdminSecurity] Non-administrative identity detected. Access terminated.');
+            navigate('/', { replace: true });
         }
-    }, [currentUser, navigate]);
+    }, [currentUser, isAuthorizedAdmin, navigate]);
+
+    if (!isAuthorizedAdmin) {
+        return null;
+    }
 
     const setActiveTab = (tab) => {
         setSearchParams({ tab });

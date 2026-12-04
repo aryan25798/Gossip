@@ -64,14 +64,15 @@ export function NotificationProvider({ children }) {
 
     // Mark single notification read
     const markAsRead = useCallback(async (id) => {
+        if (!userId) return;
         try {
-            await notificationService.markAsRead(id);
+            await notificationService.markAsRead(id, userId);
             setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
             setUnreadCount(prev => Math.max(0, prev - 1));
         } catch (err) {
             console.error('[NotificationContext] markAsRead error:', err);
         }
-    }, []);
+    }, [userId]);
 
     // Mark all read
     const markAllAsRead = useCallback(async () => {

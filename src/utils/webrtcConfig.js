@@ -16,10 +16,10 @@ const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour TTL
  * Fetch dynamic ephemeral TURN credentials from Metered.ca REST API
  */
 export const fetchMeteredCredentials = async () => {
-    const domain = import.meta.env.VITE_METERED_DOMAIN || 'novachatcalls.metered.live';
+    const domain = import.meta.env.VITE_METERED_DOMAIN;
     const apiKey = import.meta.env.VITE_METERED_API_KEY;
 
-    if (!apiKey) return null;
+    if (!domain || !apiKey) return null;
     if (cachedMeteredServers && (Date.now() - lastFetchTime < CACHE_TTL_MS)) {
         return cachedMeteredServers;
     }

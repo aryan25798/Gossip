@@ -1,11 +1,18 @@
 import { supabase } from "../supabase";
 
+function sanitizeSearchTerm(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    // Strip PostgREST .or() logic operators & wildcards to prevent filter injection
+    return raw.trim().toLowerCase().replace(/[,()*\\]/g, ' ').trim();
+}
+
 export const userService = {
     // 1. Search users with server-side pagination
     searchUsers: async (searchTerm, currentUserId) => {
-        if (!searchTerm || !searchTerm.trim()) return [];
+        const cleaned = sanitizeSearchTerm(searchTerm);
+        if (!cleaned) return [];
 
-        const term = `%${searchTerm.trim().toLowerCase()}%`;
+        const term = `%${cleaned}%`;
         const { data, error } = await supabase
             .from('users')
             .select('id, display_name, email, avatar_url, about_status, last_seen_at')
@@ -39,8 +46,9 @@ export const userService = {
             .select('id, display_name, email, avatar_url, about_status, last_seen_at', { count: 'exact' })
             .neq('id', currentUserId);
 
-        if (searchTerm && searchTerm.trim()) {
-            const term = `%${searchTerm.trim().toLowerCase()}%`;
+        const cleaned = sanitizeSearchTerm(searchTerm);
+        if (cleaned) {
+            const term = `%${cleaned}%`;
             query = query.or(`searchable_name.ilike.${term},email.ilike.${term}`);
         }
 

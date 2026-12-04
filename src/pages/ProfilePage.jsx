@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { supabase } from "../supabase";
 import { uploadProfilePhoto } from "../services/authService";
+import { getLocationConsent, setLocationConsent } from "../utils/locationConsent";
 import { motion } from "framer-motion";
 import { toast } from "react-hot-toast";
 
@@ -19,6 +20,7 @@ const ProfilePage = () => {
     const [photoURL, setPhotoURL] = useState(currentUser?.photoURL || null);
     const [saving, setSaving] = useState(false);
     const [uploading, setUploading] = useState(false);
+    const [locationSharing, setLocationSharing] = useState(() => getLocationConsent(currentUserId));
     const fileInputRef = useRef(null);
 
     useEffect(() => {
@@ -26,8 +28,17 @@ const ProfilePage = () => {
             setName(currentUser.displayName || "");
             setAbout(currentUser.aboutStatus || currentUser.about || "Hey there! I am using NovaChat.");
             setPhotoURL(currentUser.photoURL || null);
+            setLocationSharing(getLocationConsent(currentUser.uid || currentUser.id));
         }
     }, [currentUser]);
+
+    const handleToggleLocationSharing = async () => {
+        if (!currentUserId) return;
+        const next = !locationSharing;
+        setLocationSharing(next);
+        await setLocationConsent(currentUserId, next);
+        toast.success(next ? "Live location sharing enabled." : "Live location sharing disabled.");
+    };
 
     const handleSave = async () => {
         if (!currentUserId) return;
@@ -169,6 +180,27 @@ const ProfilePage = () => {
                             </>
                         )}
                     </Button>
+                </div>
+
+                {/* Privacy & Location Consent Card */}
+                <div className="bg-surface p-6 rounded-2xl border border-border flex items-center justify-between gap-4">
+                    <div className="flex flex-col gap-1">
+                        <h2 className="text-sm font-bold text-text-1 uppercase tracking-wider">Privacy &amp; Location Sharing</h2>
+                        <p className="text-xs text-text-2">
+                            Share approximate live location only while opted in. Disabled by default to protect your privacy.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={locationSharing}
+                        onClick={handleToggleLocationSharing}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${locationSharing ? 'bg-primary' : 'bg-muted'}`}
+                    >
+                        <span
+                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${locationSharing ? 'translate-x-5' : 'translate-x-0'}`}
+                        />
+                    </button>
                 </div>
 
                 {/* System Audit Card */}
