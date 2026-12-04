@@ -1,44 +1,47 @@
 {
-  "name": "whatsappclone",
+  "name": "gossip",
   "private": true,
-  "version": "0.0.0",
+  "version": "3.0.0",
   "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "npm run dev --workspace=@gossip/web",
+    "build": "npm run build --workspace=@gossip/web",
+    "preview": "npm run preview --workspace=@gossip/web",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "typecheck": "npm run typecheck --workspace=@gossip/shared && npm run typecheck --workspace=@gossip/web"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
+    "@gossip/shared": "*",
     "@radix-ui/react-slot": "^1.2.4",
-    "@react-google-maps/api": "^2.20.8",
     "@supabase/supabase-js": "^2.119.0",
-    "browser-image-compression": "^2.0.2",
+    "@tanstack/react-query": "^5.90.10",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "framer-motion": "^12.33.0",
     "idb": "^8.0.3",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.563.0",
-    "p-queue": "^9.1.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-hot-toast": "^2.6.0",
     "react-icons": "^5.5.0",
-    "react-is": "^19.3.1",
     "react-leaflet": "^5.0.0",
-    "react-markdown": "^10.1.0",
     "react-router-dom": "^7.13.0",
     "react-virtuoso": "^4.18.1",
     "recharts": "^3.7.0",
     "tailwind-merge": "^3.4.0",
     "tus-js-client": "^4.3.1",
-    "uuid": "^13.0.0"
+    "uuid": "^13.0.0",
+    "zustand": "^5.0.8"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
     "@playwright/test": "^1.58.2",
+    "@types/node": "^22.15.0",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
@@ -49,8 +52,9 @@
     "globals": "^16.5.0",
     "postcss": "^8.5.6",
     "tailwindcss": "^3.4.17",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.0",
     "vite": "^7.2.4",
-    "vite-plugin-pwa": "^1.2.0",
-    "wrangler": "^4.162.0"
+    "vite-plugin-pwa": "^1.2.0"
   }
 }
