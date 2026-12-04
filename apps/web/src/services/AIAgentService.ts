@@ -33,6 +33,9 @@ function normalizeMessages(messages: InputMessageLike[]) {
         .filter((m) => m.text.length > 0);
 }
 
+let cachedAiStatus: { configured: boolean; checkedAt: number } | null = null;
+const AI_STATUS_TTL_MS = 5 * 60 * 1000;
+
 export async function getAiStatus(): Promise<AiStatus> {
     if (!isApiConfigured) {
         return {
@@ -43,9 +46,12 @@ export async function getAiStatus(): Promise<AiStatus> {
     }
 
     try {
-        return await apiRequest<AiStatus>('/ai/status');
+        const status = await apiRequest<AiStatus>('/ai/status');
+        cachedAiStatus = { configured: Boolean(status?.configured), checkedAt: Date.now() };
+        return status;
     } catch (err) {
         if (err instanceof ApiClientError && (err.status === 401 || err.status === 503)) {
+            cachedAiStatus = { configured: false, checkedAt: Date.now() };
             return {
                 configured: false,
                 provider: 'gemini',
@@ -91,6 +97,13 @@ export async function getSmartReplies(messages: InputMessageLike[]): Promise<str
     }
 
     try {
+        if (!cachedAiStatus || Date.now() - cachedAiStatus.checkedAt > AI_STATUS_TTL_MS) {
+            await getAiStatus();
+        }
+        if (!cachedAiStatus?.configured) {
+            return [];
+        }
+
         const res = await apiRequest<{ suggestions: string[] }>('/ai/smart-replies', {
             method: 'POST',
             body: { messages: normalized },

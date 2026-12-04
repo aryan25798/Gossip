@@ -1,0 +1,40 @@
+name: Gossip CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Build, Typecheck, Lint & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared and API workspaces
+        run: npm run build:api
+
+      - name: Typecheck all workspaces
+        run: npm run typecheck
+
+      - name: Lint codebase
+        run: npm run lint
+
+      - name: Run API automated test suite
+        run: npm run test:api
+
+      - name: Build production web bundle
+        run: npm run build
