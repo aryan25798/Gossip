@@ -8,8 +8,19 @@ import { useAuth } from "../contexts/AuthContext";
 import { useCall } from "../contexts/CallContext";
 import { useVoiceCall } from "../contexts/VoiceCallContext";
 import { useNavigate } from "react-router-dom";
-import { sendMediaMessage, deleteMessage, addReaction, searchMessages, clearChat } from "../services/chatService";
+import {
+    sendMediaMessage,
+    editMessage,
+    deleteMessage,
+    addReaction,
+    forwardMessage,
+    searchMessages,
+    clearChat,
+    hideChat,
+    togglePinChat
+} from "../services/chatService";
 import { usePresence } from "../contexts/PresenceContext";
+import { useChat } from "../contexts/ChatContext";
 import { motion, AnimatePresence } from "framer-motion";
 import { useFileUpload } from "../contexts/FileUploadContext";
 
@@ -44,6 +55,8 @@ export default function ChatWindow({ chat, setChat }) {
     // UI State
     const [showContactInfo, setShowContactInfo] = useState(false);
     const [replyTo, setReplyTo] = useState(null);
+    const [forwardTarget, setForwardTarget] = useState(null);
+    const [forwarding, setForwarding] = useState(false);
     const [showSearch, setShowSearch] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
 
@@ -55,6 +68,7 @@ export default function ChatWindow({ chat, setChat }) {
     const { startCall: startVideoCall } = useCall();
     const { startCall: startVoiceCall } = useVoiceCall();
     const { getUserPresence, updateActiveChat } = usePresence();
+    const { chats: availableChats, refreshChats } = useChat() || {};
     const navigate = useNavigate();
 
     const messagesEndRef = useRef(null);
@@ -167,8 +181,40 @@ export default function ChatWindow({ chat, setChat }) {
             await deleteMessage(chatId, msgId, mode, myUid);
         } catch (error) {
             console.error("Delete failed", error);
+            alert(error.message || "Failed to delete message");
         }
     }, [chatId, myUid]);
+
+    const handleEdit = useCallback(async (msgId, newText) => {
+        if (!chatId) return;
+        try {
+            await editMessage(chatId, msgId, newText, myUid);
+        } catch (error) {
+            console.error("Edit failed", error);
+            alert(error.message || "Failed to edit message");
+            throw error;
+        }
+    }, [chatId, myUid]);
+
+    const handleForward = useCallback((msg) => {
+        if (!msg || msg.isSoftDeleted) return;
+        setForwardTarget(msg);
+    }, []);
+
+    const handleForwardToChat = useCallback(async (targetChatId) => {
+        if (!chatId || !forwardTarget || !targetChatId || forwarding) return;
+        setForwarding(true);
+        try {
+            await forwardMessage(chatId, forwardTarget, targetChatId, currentUser);
+            setForwardTarget(null);
+            if (refreshChats) refreshChats();
+        } catch (error) {
+            console.error("Forward failed", error);
+            alert(error.message || "Failed to forward message");
+        } finally {
+            setForwarding(false);
+        }
+    }, [chatId, forwardTarget, forwarding, currentUser, refreshChats]);
 
     const handleReact = useCallback(async (msgId, emoji) => {
         if (!chatId) return;
@@ -230,12 +276,28 @@ export default function ChatWindow({ chat, setChat }) {
     const handleDeleteChat = useCallback(async () => {
         if (!chatId) return;
         try {
-            await clearChat(chatId);
+            await clearChat(chatId, myUid);
+            if (refreshChats) await refreshChats();
             navigate('/');
         } catch (e) {
             console.error(e);
         }
-    }, [chatId, navigate]);
+    }, [chatId, myUid, refreshChats, navigate]);
+
+    const handleTogglePin = useCallback(async () => {
+        if (!chatId || !myUid) return;
+        await togglePinChat(chatId, myUid, Boolean(chat?.isPinned));
+        if (refreshChats) await refreshChats();
+    }, [chatId, myUid, chat?.isPinned, refreshChats]);
+
+    const handleHideChat = useCallback(async () => {
+        if (!chatId || !myUid) return;
+        const ok = await hideChat(chatId, myUid);
+        if (ok) {
+            if (refreshChats) await refreshChats();
+            navigate('/');
+        }
+    }, [chatId, myUid, refreshChats, navigate]);
 
     // Helpers
     const formatLastSeen = (timestamp) => {
@@ -362,11 +424,14 @@ export default function ChatWindow({ chat, setChat }) {
                 startVideoCall={startVideoCall}
                 startVoiceCall={startVoiceCall}
                 chat={chat}
+                currentUserId={myUid}
                 onBack={handleBack}
                 onShowInfo={handleShowInfo}
                 onToggleSearch={handleToggleSearch}
                 showSearch={showSearch}
                 onDeleteChat={handleDeleteChat}
+                onTogglePin={handleTogglePin}
+                onHideChat={handleHideChat}
                 canMessage={canMessage}
             />
 
@@ -435,6 +500,8 @@ export default function ChatWindow({ chat, setChat }) {
                     chat={chat}
                     currentUser={currentUser}
                     handleDelete={handleDelete}
+                    handleEdit={handleEdit}
+                    handleForward={handleForward}
                     handleReact={handleReact}
                     setReplyTo={setReplyTo}
                     inputRef={inputRef}
@@ -508,6 +575,54 @@ export default function ChatWindow({ chat, setChat }) {
                     hasNext={activeMediaIndex < mediaMessages.length - 1}
                     hasPrev={activeMediaIndex > 0}
                 />
+            )}
+
+            {/* Forward Message Modal */}
+            {forwardTarget && (
+                <div
+                    className="fixed inset-0 z-[120] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+                    onClick={() => !forwarding && setForwardTarget(null)}
+                >
+                    <div
+                        className="w-full max-w-md rounded-2xl bg-surface-elevated border border-border/50 shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between bg-surface">
+                            <h3 className="font-semibold text-text-1 text-base">Forward message to</h3>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setForwardTarget(null)}
+                                disabled={forwarding}
+                            >
+                                <FaTimes />
+                            </Button>
+                        </div>
+                        <div className="p-3 border-b border-border/30 bg-surface/50 text-xs text-text-2 truncate">
+                            {forwardTarget.text || forwardTarget.fileName || 'Attachment'}
+                        </div>
+                        <div className="flex-1 overflow-y-auto divide-y divide-border/20">
+                            {(availableChats || []).map((targetChat) => (
+                                <button
+                                    key={targetChat.id}
+                                    disabled={forwarding}
+                                    onClick={() => handleForwardToChat(targetChat.id)}
+                                    className="w-full text-left px-4 py-3 hover:bg-surface flex items-center justify-between transition-colors disabled:opacity-50"
+                                >
+                                    <span className="font-medium text-sm text-text-1 truncate">
+                                        {targetChat.displayName || targetChat.name || targetChat.title || 'Chat'}
+                                    </span>
+                                    <span className="text-xs text-primary font-semibold">
+                                        {forwarding ? 'Sending...' : 'Send'}
+                                    </span>
+                                </button>
+                            ))}
+                            {(!availableChats || availableChats.length === 0) && (
+                                <p className="text-center text-sm text-text-2 py-8">No conversations available</p>
+                            )}
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );

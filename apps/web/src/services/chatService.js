@@ -1,9 +1,49 @@
 import { supabase } from "../supabase";
+import { apiRequest, isApiConfigured } from "../lib/apiClient";
 import { v4 as uuidv4 } from "uuid";
 import { uploadManager } from "./uploadManager";
 
+const activeChatChannels = new Map();
+const activeTypingChannels = new Map();
+
+function upsertOrderedMessage(list, incoming) {
+    if (!incoming) return list;
+    const idx = list.findIndex(
+        (m) => m.id === incoming.id || (m.clientMessageId && m.clientMessageId === incoming.clientMessageId)
+    );
+    if (idx !== -1) {
+        const next = [...list];
+        next[idx] = { ...next[idx], ...incoming };
+        return next;
+    }
+    return [...list, incoming].sort((a, b) => {
+        const tA = new Date(a.timestamp || 0).getTime();
+        const tB = new Date(b.timestamp || 0).getTime();
+        return tA !== tB ? tA - tB : String(a.id || '').localeCompare(String(b.id || ''));
+    });
+}
+
+function hasMessagesDiff(nextList, prevList) {
+    if (nextList.length !== prevList.length) return true;
+    for (let i = 0; i < nextList.length; i += 1) {
+        const a = nextList[i];
+        const b = prevList[i];
+        if (
+            a.id !== b?.id ||
+            a.status !== b?.status ||
+            a.text !== b?.text ||
+            a.isEdited !== b?.isEdited ||
+            a.isSoftDeleted !== b?.isSoftDeleted ||
+            JSON.stringify(a.reactions || {}) !== JSON.stringify(b?.reactions || {})
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
 export const chatService = {
-    // 1. Subscribe to real-time messages for a conversation
+    // 1. Subscribe to real-time messages for a conversation (single canonical Postgres + Realtime pipeline)
     subscribeToMessages: (chatId, currentUserId, callback) => {
         if (!chatId) return () => {};
 
@@ -12,7 +52,6 @@ export const chatService = {
         let isConnected = false;
         let disconnectPollInterval = null;
 
-        // Efficient delta/full sync
         const syncMessages = async () => {
             if (isCancelled) return;
             try {
@@ -20,25 +59,22 @@ export const chatService = {
                     .from('messages')
                     .select('*')
                     .eq('conversation_id', chatId)
-                    .order('created_at', { ascending: true })
+                    .order('created_at', { ascending: false })
                     .limit(50);
 
                 if (isCancelled || error || !data) return;
 
-                const fetched = data
-                    .map(r => formatMessage(r, currentUserId))
-                    .filter(m => !m.isDeletedForMe);
+                const fetched = [...data]
+                    .reverse()
+                    .map((r) => formatMessage(r, currentUserId))
+                    .filter((m) => m && !m.isDeletedForMe);
 
-                const hasChanges = fetched.length !== messagesList.length ||
-                    fetched.some((msg, idx) => msg.id !== messagesList[idx]?.id || msg.status !== messagesList[idx]?.status);
-
-                if (hasChanges) {
+                if (hasMessagesDiff(fetched, messagesList)) {
                     messagesList = fetched;
                     callback(messagesList);
                 }
 
-                // Auto-mark unread messages
-                if (fetched.some(m => m.senderId !== currentUserId && m.status !== 'read')) {
+                if (fetched.some((m) => m.senderId !== currentUserId && m.status !== 'read')) {
                     chatService.markMessagesAsRead(chatId, currentUserId);
                 }
             } catch (err) {
@@ -48,7 +84,6 @@ export const chatService = {
 
         const startDisconnectPolling = () => {
             if (disconnectPollInterval || isCancelled) return;
-            // Poll every 5s ONLY when WebSocket is disconnected
             disconnectPollInterval = setInterval(() => {
                 if (!isConnected && !isCancelled) {
                     syncMessages();
@@ -63,7 +98,6 @@ export const chatService = {
             }
         };
 
-        // Event-driven sync on tab focus and network reconnection
         const handleVisibilityChange = () => {
             if (typeof document !== 'undefined' && document.visibilityState === 'visible' && !isCancelled) {
                 syncMessages();
@@ -83,10 +117,8 @@ export const chatService = {
             window.addEventListener('online', handleOnline);
         }
 
-        // Initial fetch
         syncMessages();
 
-        // Supabase Realtime channel for instant sub-50ms message delivery
         const channel = supabase
             .channel(`chat_${chatId}`)
             .on(
@@ -101,13 +133,13 @@ export const chatService = {
                     const newMsg = formatMessage(payload.new, currentUserId);
                     if (!newMsg || newMsg.isDeletedForMe) return;
 
-                    // If received from someone else while chat is open, mark as read
                     if (newMsg.senderId !== currentUserId) {
                         chatService.markMessagesAsRead(chatId, currentUserId);
                     }
 
-                    if (!messagesList.some(m => m.id === newMsg.id || (m.clientMessageId && m.clientMessageId === newMsg.clientMessageId))) {
-                        messagesList = [...messagesList, newMsg];
+                    const next = upsertOrderedMessage(messagesList, newMsg);
+                    if (hasMessagesDiff(next, messagesList)) {
+                        messagesList = next;
                         callback(messagesList);
                     }
                 }
@@ -124,9 +156,9 @@ export const chatService = {
                     const updated = formatMessage(payload.new, currentUserId);
                     if (!updated) return;
                     if (updated.isDeletedForMe) {
-                        messagesList = messagesList.filter(m => m.id !== updated.id);
+                        messagesList = messagesList.filter((m) => m.id !== updated.id);
                     } else {
-                        messagesList = messagesList.map(m => (m.id === updated.id || (m.clientMessageId && m.clientMessageId === updated.clientMessageId)) ? updated : m);
+                        messagesList = upsertOrderedMessage(messagesList, updated);
                     }
                     callback(messagesList);
                 }
@@ -140,7 +172,7 @@ export const chatService = {
                     filter: `conversation_id=eq.${chatId}`
                 },
                 (payload) => {
-                    messagesList = messagesList.filter(m => m.id !== payload.old.id);
+                    messagesList = messagesList.filter((m) => m.id !== payload.old.id);
                     callback(messagesList);
                 }
             )
@@ -155,8 +187,9 @@ export const chatService = {
                         chatService.markMessagesAsRead(chatId, currentUserId);
                     }
 
-                    if (!messagesList.some(m => m.id === newMsg.id || (m.clientMessageId && m.clientMessageId === newMsg.clientMessageId))) {
-                        messagesList = [...messagesList, newMsg];
+                    const next = upsertOrderedMessage(messagesList, newMsg);
+                    if (hasMessagesDiff(next, messagesList)) {
+                        messagesList = next;
                         callback(messagesList);
                     }
                 }
@@ -166,7 +199,7 @@ export const chatService = {
                 { event: 'message_deleted' },
                 ({ payload }) => {
                     if (!payload?.id) return;
-                    messagesList = messagesList.filter(m => m.id !== payload.id && m.clientMessageId !== payload.id);
+                    messagesList = messagesList.filter((m) => m.id !== payload.id && m.clientMessageId !== payload.id);
                     callback(messagesList);
                 }
             )
@@ -175,7 +208,7 @@ export const chatService = {
                 { event: 'reaction_updated' },
                 ({ payload }) => {
                     if (!payload?.messageId) return;
-                    messagesList = messagesList.map(m => {
+                    messagesList = messagesList.map((m) => {
                         if (m.id === payload.messageId || m.clientMessageId === payload.messageId) {
                             return { ...m, reactions: payload.reactions };
                         }
@@ -187,8 +220,8 @@ export const chatService = {
             .subscribe((status) => {
                 if (status === 'SUBSCRIBED') {
                     isConnected = true;
+                    activeChatChannels.set(chatId, channel);
                     stopDisconnectPolling();
-                    // Catch-up delta sync upon connection
                     syncMessages();
                 } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
                     isConnected = false;
@@ -198,6 +231,9 @@ export const chatService = {
 
         return () => {
             isCancelled = true;
+            if (activeChatChannels.get(chatId) === channel) {
+                activeChatChannels.delete(chatId);
+            }
             stopDisconnectPolling();
             if (typeof document !== 'undefined') {
                 document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -220,7 +256,6 @@ export const chatService = {
         const senderId = currentUser.id || currentUser.uid;
         const stableId = clientMessageId || uuidv4();
 
-        // Format reply_to payload if replying
         const replyPayload = replyTo ? {
             id: replyTo.id,
             senderId: replyTo.senderId,
@@ -229,6 +264,19 @@ export const chatService = {
             type: replyTo.type || 'text'
         } : null;
 
+        if (isApiConfigured) {
+            const res = await apiRequest(`/chats/${chatId}/messages`, {
+                method: 'POST',
+                body: {
+                    clientMessageId: stableId,
+                    content: trimmed,
+                    messageType: 'text',
+                    replyTo: replyPayload
+                }
+            });
+            return formatMessage(res.message, senderId);
+        }
+
         const { data, error } = await supabase.from('messages').insert({
             conversation_id: chatId,
             sender_id: senderId,
@@ -236,6 +284,7 @@ export const chatService = {
             content: trimmed,
             message_type: 'text',
             status: 'sent',
+            reply_to_id: replyPayload?.id || null,
             reply_to: replyPayload,
             is_deleted: false,
             reactions: {}
@@ -246,21 +295,18 @@ export const chatService = {
             throw error;
         }
 
-        // Update conversation last message timestamp & preview
         await supabase.from('conversations').update({
             last_message_text: trimmed,
             last_message_at: new Date().toISOString()
         }).eq('id', chatId);
 
-        // Increment unread count for other participants
         await chatService.incrementUnreadForOthers(chatId, senderId);
 
         const formatted = formatMessage(data, senderId);
 
-        // Instant Realtime Broadcast if channel is joined
         try {
-            const broadcastChan = supabase.channel(`chat_${chatId}`);
-            if (broadcastChan.state === 'joined') {
+            const broadcastChan = activeChatChannels.get(chatId);
+            if (broadcastChan?.state === 'joined') {
                 broadcastChan.send({
                     type: 'broadcast',
                     event: 'new_message',
@@ -280,12 +326,11 @@ export const chatService = {
         const senderId = currentUser.id || currentUser.uid;
         const stableId = uuidv4();
 
-        // If mediaPayload is a raw File, upload it first via uploadManager
         let fileUrl = mediaPayload.url || mediaPayload.publicUrl;
         let fileName = mediaPayload.fileName || mediaPayload.name || 'File';
         let fileSize = mediaPayload.fileSize || mediaPayload.size || 0;
         let mimeType = mediaPayload.fileType || mediaPayload.mimeType || mediaPayload.type || 'application/octet-stream';
-        let caption = mediaPayload.caption || '';
+        const caption = mediaPayload.caption || '';
 
         if (mediaPayload instanceof File) {
             const ext = mediaPayload.name.split('.').pop();
@@ -303,6 +348,22 @@ export const chatService = {
         const messageType = mimeType.startsWith('image/') ? 'image'
             : mimeType.startsWith('video/') ? 'video'
             : mimeType.startsWith('audio/') ? 'audio' : 'file';
+
+        if (isApiConfigured) {
+            const res = await apiRequest(`/chats/${chatId}/messages`, {
+                method: 'POST',
+                body: {
+                    clientMessageId: stableId,
+                    content: caption || fileName,
+                    messageType,
+                    mediaUrl: fileUrl,
+                    fileName,
+                    fileSize,
+                    mimeType
+                }
+            });
+            return formatMessage(res.message, senderId);
+        }
 
         const { data, error } = await supabase.from('messages').insert({
             conversation_id: chatId,
@@ -337,14 +398,15 @@ export const chatService = {
 
         const formatted = formatMessage(data, senderId);
 
-        // Instant Realtime Broadcast to receiver's active chat channel
         try {
-            const broadcastChan = supabase.channel(`chat_${chatId}`);
-            broadcastChan.send({
-                type: 'broadcast',
-                event: 'new_message',
-                payload: formatted
-            }).catch(() => {});
+            const broadcastChan = activeChatChannels.get(chatId);
+            if (broadcastChan?.state === 'joined') {
+                broadcastChan.send({
+                    type: 'broadcast',
+                    event: 'new_message',
+                    payload: formatted
+                }).catch(() => {});
+            }
         } catch (e) {
             console.debug('[chatService] broadcast media error:', e);
         }
@@ -352,20 +414,31 @@ export const chatService = {
         return formatted;
     },
 
-    // 4. Edit message
+    // 4. Edit message (sender-only)
     editMessage: async (chatId, messageId, newText, currentUserId) => {
         if (!messageId || !newText?.trim()) return false;
         try {
-            const { error } = await supabase
+            if (isApiConfigured && chatId) {
+                await apiRequest(`/chats/${chatId}/messages/${messageId}`, {
+                    method: 'PATCH',
+                    body: { content: newText.trim() }
+                });
+                return true;
+            }
+
+            const { data, error } = await supabase
                 .from('messages')
                 .update({
                     content: newText.trim(),
                     is_edited: true,
                     edited_at: new Date().toISOString()
                 })
-                .match({ id: messageId, sender_id: currentUserId });
+                .match({ id: messageId, sender_id: currentUserId })
+                .select('id')
+                .maybeSingle();
 
             if (error) throw error;
+            if (!data) throw new Error('You do not have permission to edit this message.');
             return true;
         } catch (e) {
             console.error('[chatService] Edit message error:', e);
@@ -377,18 +450,26 @@ export const chatService = {
     deleteMessage: async (chatId, messageId, mode = 'everyone', currentUserId = null) => {
         if (!messageId || !currentUserId) return false;
         try {
+            if (isApiConfigured && chatId) {
+                await apiRequest(`/chats/${chatId}/messages/${messageId}?mode=${encodeURIComponent(mode)}`, {
+                    method: 'DELETE'
+                });
+                return true;
+            }
+
             if (mode === 'everyone') {
-                // WhatsApp-style soft delete: enforce sender ownership
-                const { error } = await supabase
+                const { data, error } = await supabase
                     .from('messages')
                     .update({
                         is_deleted: true,
                         content: 'This message was deleted'
                     })
-                    .match({ id: messageId, sender_id: currentUserId });
+                    .match({ id: messageId, sender_id: currentUserId })
+                    .select('id')
+                    .maybeSingle();
                 if (error) throw error;
+                if (!data) throw new Error('You can only delete your own messages for everyone.');
             } else {
-                // Delete for me: append current user ID to deleted_for array
                 const { data: msg } = await supabase
                     .from('messages')
                     .select('deleted_for')
@@ -412,33 +493,86 @@ export const chatService = {
         }
     },
 
+    // 5b. Forward message to another conversation
+    forwardMessage: async (sourceChatId, messageObj, targetChatId, currentUser) => {
+        const senderId = currentUser?.id || currentUser?.uid;
+        const messageId = typeof messageObj === 'string' ? messageObj : messageObj?.id;
+        if (!targetChatId || !messageId || !senderId) return null;
+
+        if (isApiConfigured && sourceChatId) {
+            const res = await apiRequest(`/chats/${sourceChatId}/messages/forward`, {
+                method: 'POST',
+                body: { messageId, targetChatId }
+            });
+            return formatMessage(res.message, senderId);
+        }
+
+        let sourceMsg = typeof messageObj === 'object' ? messageObj : null;
+        if (!sourceMsg) {
+            const { data } = await supabase.from('messages').select('*').eq('id', messageId).maybeSingle();
+            sourceMsg = data ? formatMessage(data, senderId) : null;
+        }
+        if (!sourceMsg || sourceMsg.isSoftDeleted) {
+            throw new Error('Cannot forward an unavailable message.');
+        }
+
+        if (sourceMsg.mediaUrl) {
+            return chatService.sendMediaMessage(targetChatId, currentUser, {
+                url: sourceMsg.mediaUrl,
+                fileName: sourceMsg.fileName,
+                fileSize: sourceMsg.fileSize,
+                fileType: sourceMsg.fileType,
+                caption: sourceMsg.text
+            });
+        }
+        return chatService.sendMessage(targetChatId, currentUser, sourceMsg.text);
+    },
+
     // 6. Add or toggle reaction on a message
     addReaction: async (chatId, messageId, emoji, userId) => {
         if (!messageId || !emoji || !userId) return false;
         try {
-            const { data: msg, error: fetchErr } = await supabase
-                .from('messages')
-                .select('reactions')
-                .eq('id', messageId)
-                .maybeSingle();
+            let nextReactions = null;
 
-            if (fetchErr || !msg) return false;
-
-            const reactions = { ...(msg.reactions || {}) };
-            if (reactions[userId] === emoji) {
-                // User clicked same emoji -> remove reaction
-                delete reactions[userId];
+            if (isApiConfigured && chatId) {
+                const res = await apiRequest(`/chats/${chatId}/messages/${messageId}/reactions`, {
+                    method: 'POST',
+                    body: { emoji }
+                });
+                nextReactions = res.reactions;
             } else {
-                // Set / update reaction
-                reactions[userId] = emoji;
+                const { data: msg, error: fetchErr } = await supabase
+                    .from('messages')
+                    .select('reactions')
+                    .eq('id', messageId)
+                    .maybeSingle();
+
+                if (fetchErr || !msg) return false;
+
+                nextReactions = { ...(msg.reactions || {}) };
+                if (nextReactions[userId] === emoji) {
+                    delete nextReactions[userId];
+                } else {
+                    nextReactions[userId] = emoji;
+                }
+
+                const { error: updateErr } = await supabase
+                    .from('messages')
+                    .update({ reactions: nextReactions })
+                    .eq('id', messageId);
+
+                if (updateErr) throw updateErr;
             }
 
-            const { error: updateErr } = await supabase
-                .from('messages')
-                .update({ reactions })
-                .eq('id', messageId);
+            const chan = activeChatChannels.get(chatId);
+            if (chan?.state === 'joined' && nextReactions) {
+                chan.send({
+                    type: 'broadcast',
+                    event: 'reaction_updated',
+                    payload: { messageId, reactions: nextReactions }
+                }).catch(() => {});
+            }
 
-            if (updateErr) throw updateErr;
             return true;
         } catch (e) {
             console.error('[chatService] addReaction error:', e);
@@ -450,6 +584,11 @@ export const chatService = {
     markMessagesAsDelivered: async (chatId, recipientUserId) => {
         if (!chatId || !recipientUserId) return;
         try {
+            if (isApiConfigured) {
+                await apiRequest(`/chats/${chatId}/delivered`, { method: 'POST' });
+                return;
+            }
+
             await supabase
                 .from('messages')
                 .update({
@@ -468,7 +607,11 @@ export const chatService = {
     markMessagesAsRead: async (chatId, readerUserId) => {
         if (!chatId || !readerUserId) return;
         try {
-            // Update messages
+            if (isApiConfigured) {
+                await apiRequest(`/chats/${chatId}/read`, { method: 'POST' });
+                return;
+            }
+
             await supabase
                 .from('messages')
                 .update({
@@ -479,7 +622,6 @@ export const chatService = {
                 .neq('sender_id', readerUserId)
                 .neq('status', 'read');
 
-            // Reset unread count for reader
             await supabase
                 .from('conversation_participants')
                 .update({ unread_count: 0 })
@@ -502,7 +644,7 @@ export const chatService = {
                 for (const m of members) {
                     await supabase
                         .from('conversation_participants')
-                        .update({ unread_count: (m.unread_count || 0) + 1 })
+                        .update({ unread_count: (m.unread_count || 0) + 1, is_archived: false })
                         .eq('id', m.id);
                 }
             }
@@ -511,38 +653,70 @@ export const chatService = {
         }
     },
 
-    // 10. Typing status via Supabase Realtime Broadcast
+    // 10. Typing status via Supabase Realtime Broadcast (reuses subscribed channel cleanly)
     setTypingStatus: (chatId, userId, isTyping) => {
-        if (!chatId) return;
-        const channel = supabase.channel(`typing_${chatId}`);
+        if (!chatId || !userId) return;
+        const joinedChannel = activeTypingChannels.get(chatId);
+        const channel = joinedChannel || supabase.channel(`typing_${chatId}`);
         const payload = {
             type: 'broadcast',
             event: 'typing',
             payload: { userId, isTyping }
         };
-        if (typeof channel.httpSend === 'function') {
+        if (joinedChannel?.state === 'joined' && typeof joinedChannel.send === 'function') {
+            joinedChannel.send(payload).catch(() => {});
+        } else if (typeof channel.httpSend === 'function') {
             channel.httpSend(payload).catch(() => {});
-        } else {
-            channel.send(payload).catch(() => {});
         }
     },
 
-    subscribeToTyping: (chatId, callback) => {
+    subscribeToTyping: (chatId, currentUserIdOrCallback, maybeCallback) => {
         if (!chatId) return () => {};
-        const activeTypers = new Set();
+        const callback = typeof currentUserIdOrCallback === 'function' ? currentUserIdOrCallback : maybeCallback;
+        const currentUserId = typeof currentUserIdOrCallback === 'string' ? currentUserIdOrCallback : null;
+        if (typeof callback !== 'function') return () => {};
+
+        const activeTypers = new Map(); // userId -> timeoutId
+        const emit = () => {
+            const mapObj = {};
+            for (const uid of activeTypers.keys()) {
+                mapObj[uid] = true;
+            }
+            callback(mapObj);
+        };
+
         const channel = supabase
             .channel(`typing_${chatId}`)
             .on('broadcast', { event: 'typing' }, ({ payload }) => {
-                if (payload.isTyping) {
-                    activeTypers.add(payload.userId);
-                } else {
-                    activeTypers.delete(payload.userId);
+                const uid = payload?.userId;
+                if (!uid || (currentUserId && uid === currentUserId)) return;
+
+                if (activeTypers.has(uid)) {
+                    clearTimeout(activeTypers.get(uid));
+                    activeTypers.delete(uid);
                 }
-                callback(Array.from(activeTypers));
+
+                if (payload.isTyping) {
+                    const timer = setTimeout(() => {
+                        activeTypers.delete(uid);
+                        emit();
+                    }, 5000);
+                    activeTypers.set(uid, timer);
+                }
+                emit();
             })
             .subscribe();
 
+        activeTypingChannels.set(chatId, channel);
+
         return () => {
+            for (const timer of activeTypers.values()) {
+                clearTimeout(timer);
+            }
+            activeTypers.clear();
+            if (activeTypingChannels.get(chatId) === channel) {
+                activeTypingChannels.delete(chatId);
+            }
             supabase.removeChannel(channel);
         };
     },
@@ -550,6 +724,18 @@ export const chatService = {
     // 11. Fetch user conversations
     getUserChats: async (userId) => {
         if (!userId) return [];
+
+        if (isApiConfigured) {
+            try {
+                const res = await apiRequest('/chats');
+                if (Array.isArray(res?.conversations)) {
+                    return res.conversations;
+                }
+            } catch (err) {
+                console.warn('[chatService] API getUserChats fallback to Supabase:', err);
+            }
+        }
+
         const { data: participations, error: partErr } = await supabase
             .from('conversation_participants')
             .select('conversation_id, role, unread_count, is_pinned, is_muted, is_archived, conversations(*)')
@@ -562,23 +748,21 @@ export const chatService = {
             const conv = p.conversations;
             if (!conv || p.is_archived) continue;
 
-            // WhatsApp behavior: In direct chats, only show conversations that have actual messages exchanged
             const hasMessages = Boolean(conv.last_message_text || conv.last_message_at);
             if (conv.type === 'direct' && !hasMessages) {
                 continue;
             }
 
-            // Fetch other participants details
             const { data: members } = await supabase
                 .from('conversation_participants')
                 .select('user_id, role, users(id, display_name, avatar_url, about_status, last_seen_at)')
                 .eq('conversation_id', conv.id);
 
-            const otherUser = members?.find(m => m.user_id !== userId)?.users;
+            const otherUser = members?.find((m) => m.user_id !== userId)?.users;
             const participantInfo = {};
             const chatRole = {};
             if (members) {
-                members.forEach(m => {
+                members.forEach((m) => {
                     chatRole[m.user_id] = m.role || 'member';
                     if (m.users) {
                         participantInfo[m.user_id] = {
@@ -590,8 +774,8 @@ export const chatService = {
                 });
             }
 
-            const isSelf = conv.type === 'direct' && (!otherUser || members?.every(m => m.user_id === userId));
-            const selfUser = members?.find(m => m.user_id === userId)?.users;
+            const isSelf = conv.type === 'direct' && (!otherUser || members?.every((m) => m.user_id === userId));
+            const selfUser = members?.find((m) => m.user_id === userId)?.users;
             const resolvedName = conv.type === 'direct'
                 ? (isSelf ? 'You (Message yourself)' : (otherUser?.display_name || 'User'))
                 : (conv.title || 'Group');
@@ -610,16 +794,16 @@ export const chatService = {
                 unreadCount: p.unread_count || 0,
                 isPinned: p.is_pinned || false,
                 isMuted: p.is_muted || false,
+                isArchived: p.is_archived || false,
                 type: conv.type,
                 chatRole,
                 currentUserRole: p.role || 'member',
-                participants: members?.map(m => m.user_id) || [],
-                participantDetails: members?.map(m => m.users) || [],
+                participants: members?.map((m) => m.user_id) || [],
+                participantDetails: members?.map((m) => m.users) || [],
                 participantInfo
             });
         }
 
-        // Sort: pinned first, then by last message timestamp
         return chats.sort((a, b) => {
             if (a.isPinned && !b.isPinned) return -1;
             if (!a.isPinned && b.isPinned) return 1;
@@ -627,9 +811,21 @@ export const chatService = {
         });
     },
 
-    // 12. Create Direct Chat (idempotent lookup via PostgreSQL atomic RPC)
+    // 12. Create Direct Chat (idempotent lookup via PostgreSQL atomic RPC or Backend API)
     createDirectChat: async (currentUserId, targetUserId) => {
         if (!currentUserId || !targetUserId) return null;
+
+        if (isApiConfigured) {
+            try {
+                const res = await apiRequest('/chats/direct', {
+                    method: 'POST',
+                    body: { targetUserId }
+                });
+                if (res?.chatId) return res.chatId;
+            } catch (err) {
+                console.warn('[chatService] API createDirectChat fallback:', err);
+            }
+        }
 
         try {
             const { data, error } = await supabase.rpc('get_or_create_direct_chat', {
@@ -646,7 +842,6 @@ export const chatService = {
             console.warn('[chatService] RPC invocation failed, fallback to client query:', rpcErr);
         }
 
-        // Fallback for direct chat between distinct users
         const { data: userChats } = await supabase
             .from('conversation_participants')
             .select('conversation_id, conversations!inner(type)')
@@ -666,7 +861,6 @@ export const chatService = {
             }
         }
 
-        // Create new direct conversation
         const { data: conv, error: convErr } = await supabase
             .from('conversations')
             .insert({ type: 'direct', created_by: currentUserId })
@@ -677,7 +871,7 @@ export const chatService = {
 
         const allUserIds = Array.from(new Set([currentUserId, targetUserId].filter(Boolean)));
         const { error: pErr } = await supabase.from('conversation_participants').insert(
-            allUserIds.map(uid => ({ conversation_id: conv.id, user_id: uid, role: 'member' }))
+            allUserIds.map((uid) => ({ conversation_id: conv.id, user_id: uid, role: 'member' }))
         );
         if (pErr) throw pErr;
 
@@ -686,6 +880,18 @@ export const chatService = {
 
     // 13. Create Group Chat
     createGroupChat: async (title, memberIds, currentUserId) => {
+        if (isApiConfigured) {
+            try {
+                const res = await apiRequest('/chats/group', {
+                    method: 'POST',
+                    body: { title, memberIds }
+                });
+                if (res?.chatId) return res.chatId;
+            } catch (err) {
+                console.warn('[chatService] API createGroupChat fallback:', err);
+            }
+        }
+
         const { data: conv, error: convErr } = await supabase
             .from('conversations')
             .insert({ type: 'group', title, created_by: currentUserId })
@@ -695,7 +901,7 @@ export const chatService = {
         if (convErr) throw convErr;
 
         const allMemberIds = Array.from(new Set([currentUserId, ...memberIds]));
-        const participants = allMemberIds.map(id => ({
+        const participants = allMemberIds.map((id) => ({
             conversation_id: conv.id,
             user_id: id,
             role: id === currentUserId ? 'owner' : 'member'
@@ -708,6 +914,10 @@ export const chatService = {
     // 14. Reset unread count
     resetChatUnreadCount: async (chatId, userId) => {
         try {
+            if (isApiConfigured) {
+                await apiRequest(`/chats/${chatId}/read`, { method: 'POST' });
+                return;
+            }
             await supabase
                 .from('conversation_participants')
                 .update({ unread_count: 0 })
@@ -718,8 +928,17 @@ export const chatService = {
     },
 
     // 15. Cursor-based pagination (load older messages)
-    loadOlderMessages: async (chatId, oldestTimestamp, limit = 30) => {
+    loadOlderMessages: async (chatId, oldestTimestamp, limit = 30, currentUserId = null) => {
         try {
+            if (isApiConfigured) {
+                const qs = new URLSearchParams({ limit: String(limit) });
+                if (oldestTimestamp) qs.set('cursor', oldestTimestamp);
+                const res = await apiRequest(`/chats/${chatId}/messages?${qs.toString()}`);
+                return (res?.messages || [])
+                    .map((r) => formatMessage(r, currentUserId))
+                    .filter((m) => m && !m.isDeletedForMe);
+            }
+
             let query = supabase
                 .from('messages')
                 .select('*')
@@ -733,14 +952,17 @@ export const chatService = {
 
             const { data, error } = await query;
             if (error || !data) return [];
-            return data.reverse().map(r => formatMessage(r));
+            return data
+                .reverse()
+                .map((r) => formatMessage(r, currentUserId))
+                .filter((m) => m && !m.isDeletedForMe);
         } catch (e) {
             console.error('[chatService] Error loading older messages:', e);
             return [];
         }
     },
 
-    fetchMessagesCursor: async (chatId, { before = null, limit = 30 } = {}) => {
+    fetchMessagesCursor: async (chatId, { before = null, limit = 30, currentUserId = null } = {}) => {
         try {
             let query = supabase
                 .from('messages')
@@ -758,7 +980,10 @@ export const chatService = {
 
             const hasMore = data.length === limit;
             const nextCursor = data.length > 0 ? data[data.length - 1].created_at : null;
-            const messages = data.reverse().map(r => formatMessage(r));
+            const messages = data
+                .reverse()
+                .map((r) => formatMessage(r, currentUserId))
+                .filter((m) => m && !m.isDeletedForMe);
 
             return { messages, nextCursor, hasMore };
         } catch (e) {
@@ -780,16 +1005,20 @@ export const chatService = {
                 .limit(30);
 
             if (error || !data) return [];
-            return data.map(r => formatMessage(r));
+            return data.map((r) => formatMessage(r));
         } catch (e) {
             console.error('[chatService] Error searching messages:', e);
             return [];
         }
     },
 
-    // 17. Pin / Mute Conversation
+    // 17. Pin / Mute / Clear / Hide Conversation
     togglePinChat: async (chatId, userId, isPinned) => {
         try {
+            if (isApiConfigured) {
+                await apiRequest(`/chats/${chatId}/pin`, { method: 'PATCH', body: { enabled: !isPinned } });
+                return !isPinned;
+            }
             await supabase
                 .from('conversation_participants')
                 .update({ is_pinned: !isPinned })
@@ -803,6 +1032,10 @@ export const chatService = {
 
     toggleMuteChat: async (chatId, userId, isMuted) => {
         try {
+            if (isApiConfigured) {
+                await apiRequest(`/chats/${chatId}/mute`, { method: 'PATCH', body: { enabled: !isMuted } });
+                return !isMuted;
+            }
             await supabase
                 .from('conversation_participants')
                 .update({ is_muted: !isMuted })
@@ -814,9 +1047,36 @@ export const chatService = {
         }
     },
 
-    clearChat: async (chatId) => {
+    clearChat: async (chatId, userId = null) => {
         try {
-            await supabase.from('messages').delete().eq('conversation_id', chatId);
+            if (isApiConfigured) {
+                await apiRequest(`/chats/${chatId}/history`, { method: 'DELETE' });
+                return;
+            }
+
+            if (userId) {
+                const { data: msgs } = await supabase
+                    .from('messages')
+                    .select('id, deleted_for')
+                    .eq('conversation_id', chatId);
+
+                for (const row of msgs || []) {
+                    const currentDeleted = Array.isArray(row.deleted_for) ? row.deleted_for : [];
+                    if (!currentDeleted.includes(userId)) {
+                        await supabase
+                            .from('messages')
+                            .update({ deleted_for: [...currentDeleted, userId] })
+                            .eq('id', row.id);
+                    }
+                }
+
+                await supabase
+                    .from('conversation_participants')
+                    .update({ unread_count: 0 })
+                    .match({ conversation_id: chatId, user_id: userId });
+            } else {
+                await supabase.from('messages').delete().eq('conversation_id', chatId);
+            }
         } catch (e) {
             console.error('[chatService] clearChat error:', e);
         }
@@ -824,6 +1084,10 @@ export const chatService = {
 
     hideChat: async (chatId, userId) => {
         try {
+            if (isApiConfigured) {
+                await apiRequest(`/chats/${chatId}/archive`, { method: 'PATCH', body: { enabled: true } });
+                return true;
+            }
             await supabase
                 .from('conversation_participants')
                 .update({ is_archived: true })
@@ -872,7 +1136,10 @@ export function formatMessage(row, currentUserId = null) {
     if (!row) return null;
     if (row.isFormatted) return row;
 
-    const isDeletedForMe = currentUserId && Array.isArray(row.deleted_for || row.deletedFor) && (row.deleted_for || row.deletedFor).includes(currentUserId);
+    const isDeletedForMe =
+        currentUserId &&
+        Array.isArray(row.deleted_for || row.deletedFor) &&
+        (row.deleted_for || row.deletedFor).includes(currentUserId);
     const mime = row.media_metadata?.mimeType || row.fileType || '';
     const msgType = row.message_type || row.type || 'text';
     const isImage = msgType === 'image' || mime.startsWith('image/');
@@ -918,6 +1185,9 @@ export const subscribeToMessages = chatService.subscribeToMessages;
 export const sendMessage = chatService.sendMessage;
 export const sendMediaMessage = chatService.sendMediaMessage;
 export const editMessage = chatService.editMessage;
+export const deleteMessage = chatService.deleteMessage;
+export const addReaction = chatService.addReaction;
+export const forwardMessage = chatService.forwardMessage;
 export const setTypingStatus = chatService.setTypingStatus;
 export const subscribeToTyping = chatService.subscribeToTyping;
 export const createDirectChat = chatService.createDirectChat;
@@ -929,8 +1199,6 @@ export const fetchMessagesCursor = chatService.fetchMessagesCursor;
 export const reportMessage = chatService.reportMessage;
 export const searchMessages = chatService.searchMessages;
 export const clearChat = chatService.clearChat;
-export const deleteMessage = chatService.deleteMessage;
-export const addReaction = chatService.addReaction;
 export const hideChat = chatService.hideChat;
 export const togglePinChat = chatService.togglePinChat;
 export const toggleMuteChat = chatService.toggleMuteChat;

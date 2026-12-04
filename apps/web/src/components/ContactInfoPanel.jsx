@@ -6,6 +6,7 @@ import { supabase } from '../supabase';
 import { clearChat, toggleMuteChat } from '../services/chatService';
 import { useAuth } from '../contexts/AuthContext';
 import { useFriend } from '../contexts/FriendContext';
+import { useChat } from '../contexts/ChatContext';
 import { Button } from './ui/Button';
 import { Avatar } from './ui/Avatar';
 import { cn } from '../lib/utils';
@@ -65,6 +66,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         fetchFullProfile();
     }, [user]);
 
+    const { refreshChats } = useChat() || {};
     const myUid = currentUser?.uid || currentUser?.id;
     const [isMuted, setIsMuted] = useState(Boolean(chat?.isMuted));
 
@@ -96,6 +98,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
             const urlRegex = /(https?:\/\/[^\s]+)/g;
 
             messages.forEach(m => {
+                const meta = m.media_metadata || {};
                 const data = {
                     id: m.id,
                     text: m.content,
@@ -104,9 +107,9 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                     mediaUrl: m.media_url,
                     imageUrl: m.message_type === 'image' ? m.media_url : undefined,
                     videoUrl: m.message_type === 'video' ? m.media_url : undefined,
-                    fileName: m.file_name,
-                    fileSize: m.file_size,
-                    fileType: m.mime_type,
+                    fileName: meta.fileName || m.file_name,
+                    fileSize: meta.fileSize || m.file_size,
+                    fileType: meta.mimeType || m.mime_type,
                     timestamp: m.created_at
                 };
                 msgs.push(data);
@@ -157,6 +160,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
             const next = !isMuted;
             setIsMuted(next);
             await toggleMuteChat(chat.id, myUid, isMuted);
+            if (typeof refreshChats === 'function') await refreshChats();
         } catch (err) {
             console.error("Mute toggle failed:", err);
             setIsMuted(isMuted);
@@ -167,9 +171,10 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         if (!chat?.id) return;
         if (window.confirm("Are you sure you want to clear all messages in this chat?")) {
             try {
-                await clearChat(chat.id);
+                await clearChat(chat.id, myUid);
                 setAllMessages([]);
                 setMediaItems({ media: [], links: [], docs: [] });
+                if (typeof refreshChats === 'function') await refreshChats();
             } catch (err) {
                 console.error("Error clearing chat:", err);
             }
@@ -249,6 +254,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         if (!myUid || !window.confirm("Remove this participant?")) return;
         try {
             await removeGroupParticipant(chat.id, myUid, targetId);
+            if (typeof refreshChats === 'function') await refreshChats();
         } catch (err) {
             console.error(err);
         }
@@ -258,6 +264,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         if (!myUid) return;
         try {
             await promoteToAdmin(chat.id, myUid, targetId);
+            if (typeof refreshChats === 'function') await refreshChats();
         } catch (err) {
             console.error(err);
         }
@@ -267,6 +274,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         if (!myUid) return;
         try {
             await dismissAdmin(chat.id, myUid, targetId);
+            if (typeof refreshChats === 'function') await refreshChats();
         } catch (err) {
             console.error(err);
         }

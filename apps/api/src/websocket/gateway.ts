@@ -23,6 +23,11 @@ const WsSendMessageSchema = z.object({
     mediaUrl: z.string().url().nullable().optional(),
 });
 
+const WsMarkReadSchema = z.object({
+    type: z.literal('MARK_READ'),
+    conversationId: z.string().uuid(),
+});
+
 const WsTypingSchema = z.object({
     type: z.literal('TYPING'),
     conversationId: z.string().uuid(),
@@ -42,6 +47,7 @@ const WsPingSchema = z.object({
 
 const WsInboundSchema = z.discriminatedUnion('type', [
     WsSendMessageSchema,
+    WsMarkReadSchema,
     WsTypingSchema,
     WsWebRtcSchema,
     WsPingSchema,
@@ -161,7 +167,7 @@ export class WebSocketGateway {
                 return;
             }
             case 'SEND_MESSAGE': {
-                const { message, participantIds } = await this.deps.chatService.sendMessage({
+                const { message, deduplicated, participantIds } = await this.deps.chatService.sendMessage({
                     conversationId: frame.conversationId,
                     userId,
                     clientMessageId: frame.clientMessageId,
@@ -173,15 +179,33 @@ export class WebSocketGateway {
                 this.sendToUser(userId, {
                     type: 'MESSAGE_ACK',
                     clientMessageId: message.clientMessageId,
+                    deduplicated,
                     message,
                 });
 
-                for (const pid of participantIds) {
+                if (!deduplicated) {
+                    for (const pid of participantIds) {
+                        if (pid !== userId) {
+                            this.sendToUser(pid, {
+                                type: 'NEW_MESSAGE',
+                                conversationId: frame.conversationId,
+                                message,
+                            });
+                        }
+                    }
+                }
+                return;
+            }
+            case 'MARK_READ': {
+                await this.deps.chatService.markRead(frame.conversationId, userId);
+                const participants = await this.deps.chatsRepo.getConversationParticipantIds(frame.conversationId);
+                for (const pid of participants) {
                     if (pid !== userId) {
                         this.sendToUser(pid, {
-                            type: 'NEW_MESSAGE',
+                            type: 'READ_RECEIPT',
                             conversationId: frame.conversationId,
-                            message,
+                            readerId: userId,
+                            readAt: new Date().toISOString(),
                         });
                     }
                 }

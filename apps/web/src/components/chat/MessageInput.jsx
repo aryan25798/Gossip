@@ -52,9 +52,9 @@ export function MessageInput({
         const val = e.target.value;
         setText(val);
 
-        if (!chat?.id || !currentUser?.uid) return;
-
         const currentId = currentUser?.uid || currentUser?.id;
+        if (!chat?.id || !currentId) return;
+
         // Typing indicator
         chatService.setTypingStatus(chat.id, currentId, true);
         if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);

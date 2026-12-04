@@ -64,7 +64,13 @@ export const PresenceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 if (key) addOnlineUser(key);
             })
             .on('presence', { event: 'leave' }, ({ key }) => {
-                if (key) removeOnlineUser(key);
+                if (key) {
+                    removeOnlineUser(key);
+                    supabase
+                        .from('users')
+                        .update({ last_seen_at: new Date().toISOString() })
+                        .eq('id', key);
+                }
             })
             .subscribe(async (status) => {
                 if (status === 'SUBSCRIBED') {
@@ -72,10 +78,28 @@ export const PresenceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                         user_id: userId,
                         online_at: new Date().toISOString(),
                     });
+                    supabase
+                        .from('users')
+                        .update({ last_seen_at: new Date().toISOString() })
+                        .eq('id', userId);
                 }
             });
 
+        const handleUnload = () => {
+            supabase
+                .from('users')
+                .update({ last_seen_at: new Date().toISOString() })
+                .eq('id', userId);
+            room.untrack();
+        };
+        if (typeof window !== 'undefined') {
+            window.addEventListener('beforeunload', handleUnload);
+        }
+
         return () => {
+            if (typeof window !== 'undefined') {
+                window.removeEventListener('beforeunload', handleUnload);
+            }
             room.untrack();
             supabase.removeChannel(room);
         };
@@ -85,25 +109,52 @@ export const PresenceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const getUserPresence = useCallback((targetUserId: string, callback: (snap: PresenceSnapshot) => void) => {
         if (!targetUserId) return () => {};
 
-        const emit = (online: boolean) => {
+        let cancelled = false;
+        let cachedLastSeen: string | null = null;
+
+        const emit = (online: boolean, lastSeen: string | null = cachedLastSeen) => {
+            if (cancelled) return;
             callback({
                 state: online ? 'online' : 'offline',
-                last_changed: null,
+                last_changed: online ? null : lastSeen,
             });
         };
 
         let prevOnline = usePresenceStore.getState().onlineUsers.has(targetUserId);
         emit(prevOnline);
 
+        if (!prevOnline) {
+            supabase
+                .from('users')
+                .select('last_seen_at')
+                .eq('id', targetUserId)
+                .maybeSingle()
+                .then(({ data }) => {
+                    if (!cancelled && data?.last_seen_at) {
+                        cachedLastSeen = String(data.last_seen_at);
+                        const stillOffline = !usePresenceStore.getState().onlineUsers.has(targetUserId);
+                        if (stillOffline) {
+                            emit(false, cachedLastSeen);
+                        }
+                    }
+                });
+        }
+
         const unsub = usePresenceStore.subscribe((state) => {
             const nextOnline = state.onlineUsers.has(targetUserId);
             if (nextOnline !== prevOnline) {
                 prevOnline = nextOnline;
-                emit(nextOnline);
+                if (!nextOnline) {
+                    cachedLastSeen = new Date().toISOString();
+                }
+                emit(nextOnline, cachedLastSeen);
             }
         });
 
-        return unsub;
+        return () => {
+            cancelled = true;
+            unsub();
+        };
     }, []);
 
     const value = useMemo(

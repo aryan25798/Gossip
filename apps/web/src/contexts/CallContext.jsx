@@ -18,10 +18,11 @@ export function useCall() {
 export function CallProvider({ children }) {
     const { currentUser } = useAuth();
 
-    // Pre-fetch dynamic TURN credentials on mount
+    // Pre-fetch dynamic TURN credentials once authenticated
     useEffect(() => {
+        if (!currentUser) return;
         fetchMeteredCredentials();
-    }, []);
+    }, [currentUser]);
 
     // Call state: { id, dbId, otherUser, isCaller, isIncoming, type, status, activeLocalStream, activeRemoteStream, connectionState, networkQuality, candidateType, startTime }
     const [callState, setCallState] = useState(null);

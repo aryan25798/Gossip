@@ -18,10 +18,31 @@ const ChatParamsSchema = z.object({
     chatId: z.string().uuid(),
 });
 
+const MessageParamsSchema = z.object({
+    chatId: z.string().uuid(),
+    messageId: z.string().uuid(),
+});
+
+const MemberParamsSchema = z.object({
+    chatId: z.string().uuid(),
+    memberId: z.string().uuid(),
+});
+
 const MessagesQuerySchema = z.object({
     limit: z.coerce.number().int().min(1).max(100).optional().default(30),
     cursor: z.string().optional(),
 });
+
+const ReplyToSchema = z
+    .object({
+        id: z.string().uuid(),
+        senderId: z.string().uuid(),
+        senderName: z.string().max(120).optional(),
+        text: z.string().max(1000).optional(),
+        type: z.string().max(40).optional(),
+    })
+    .nullable()
+    .optional();
 
 const SendMessageSchema = z.object({
     clientMessageId: z.string().max(120).optional(),
@@ -31,10 +52,37 @@ const SendMessageSchema = z.object({
     fileName: z.string().max(255).nullable().optional(),
     fileSize: z.number().int().nonnegative().nullable().optional(),
     mimeType: z.string().max(120).nullable().optional(),
+    replyTo: ReplyToSchema,
+    replyToId: z.string().uuid().nullable().optional(),
+});
+
+const EditMessageSchema = z.object({
+    content: z.string().trim().min(1).max(8000),
+});
+
+const DeleteMessageQuerySchema = z.object({
+    mode: z.enum(['everyone', 'me']).optional().default('everyone'),
+});
+
+const ReactionSchema = z.object({
+    emoji: z.string().trim().min(1).max(16),
+});
+
+const ForwardMessageSchema = z.object({
+    messageId: z.string().uuid(),
+    targetChatId: z.string().uuid(),
 });
 
 const BooleanToggleSchema = z.object({
     enabled: z.boolean(),
+});
+
+const AddMembersSchema = z.object({
+    memberIds: z.array(z.string().uuid()).min(1).max(100),
+});
+
+const UpdateMemberRoleSchema = z.object({
+    role: z.enum(['admin', 'member']),
 });
 
 export function createChatsController(chatService: ChatService) {
@@ -66,12 +114,59 @@ export function createChatsController(chatService: ChatService) {
         async sendMessage(request: FastifyRequest, reply: FastifyReply) {
             const { chatId } = ChatParamsSchema.parse(request.params);
             const body = SendMessageSchema.parse(request.body);
-            const { message } = await chatService.sendMessage({
+            const { message, deduplicated } = await chatService.sendMessage({
                 conversationId: chatId,
                 userId: request.user!.id,
                 ...body,
             });
+            return sendSuccess(reply, { message, deduplicated }, deduplicated ? 200 : 201);
+        },
+
+        async editMessage(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, messageId } = MessageParamsSchema.parse(request.params);
+            const { content } = EditMessageSchema.parse(request.body);
+            const { message } = await chatService.editMessage(chatId, messageId, request.user!.id, content);
+            return sendSuccess(reply, { message });
+        },
+
+        async deleteMessage(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, messageId } = MessageParamsSchema.parse(request.params);
+            const { mode } = DeleteMessageQuerySchema.parse(request.query);
+            const { message } = await chatService.deleteMessage(chatId, messageId, request.user!.id, mode);
+            return sendSuccess(reply, { message, mode });
+        },
+
+        async toggleReaction(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, messageId } = MessageParamsSchema.parse(request.params);
+            const { emoji } = ReactionSchema.parse(request.body);
+            const res = await chatService.toggleReaction(chatId, messageId, request.user!.id, emoji);
+            return sendSuccess(reply, { messageId: res.messageId, reactions: res.reactions });
+        },
+
+        async forwardMessage(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const { messageId, targetChatId } = ForwardMessageSchema.parse(request.body);
+            const { message } = await chatService.forwardMessage(chatId, messageId, targetChatId, request.user!.id);
             return sendSuccess(reply, { message }, 201);
+        },
+
+        async markDelivered(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const res = await chatService.markDelivered(chatId, request.user!.id);
+            return sendSuccess(reply, res);
+        },
+
+        async markRead(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const res = await chatService.markRead(chatId, request.user!.id);
+            return sendSuccess(reply, res);
+        },
+
+        async setPin(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const { enabled } = BooleanToggleSchema.parse(request.body);
+            const res = await chatService.togglePin(chatId, request.user!.id, enabled);
+            return sendSuccess(reply, res);
         },
 
         async setMute(request: FastifyRequest, reply: FastifyReply) {
@@ -85,6 +180,38 @@ export function createChatsController(chatService: ChatService) {
             const { chatId } = ChatParamsSchema.parse(request.params);
             const { enabled } = BooleanToggleSchema.parse(request.body);
             const res = await chatService.archiveChat(chatId, request.user!.id, enabled);
+            return sendSuccess(reply, res);
+        },
+
+        async clearHistory(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const res = await chatService.clearHistory(chatId, request.user!.id);
+            return sendSuccess(reply, res);
+        },
+
+        async addGroupMembers(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const { memberIds } = AddMembersSchema.parse(request.body);
+            const res = await chatService.addGroupMembers(chatId, request.user!.id, memberIds);
+            return sendSuccess(reply, res, 201);
+        },
+
+        async removeGroupMember(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, memberId } = MemberParamsSchema.parse(request.params);
+            const res = await chatService.removeGroupMember(chatId, request.user!.id, memberId);
+            return sendSuccess(reply, res);
+        },
+
+        async updateGroupMemberRole(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, memberId } = MemberParamsSchema.parse(request.params);
+            const { role } = UpdateMemberRoleSchema.parse(request.body);
+            const res = await chatService.updateGroupMemberRole(chatId, request.user!.id, memberId, role);
+            return sendSuccess(reply, res);
+        },
+
+        async leaveGroup(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const res = await chatService.leaveGroup(chatId, request.user!.id);
             return sendSuccess(reply, res);
         },
     };

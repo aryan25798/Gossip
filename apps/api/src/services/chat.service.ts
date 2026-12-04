@@ -1,8 +1,31 @@
-import { BadRequestError, ForbiddenError } from '../plugins/errorHandler.js';
-import type { ChatsRepository } from '../repositories/chats.repo.js';
 import type { MessageItem } from '@gossip/shared';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../plugins/errorHandler.js';
+import type { ChatsRepository } from '../repositories/chats.repo.js';
 
 export function createChatService(chatsRepo: ChatsRepository) {
+    async function assertMember(conversationId: string, userId: string) {
+        const role = await chatsRepo.getParticipantRole(conversationId, userId);
+        if (!role) {
+            throw new ForbiddenError('Not a member of this conversation', 'NOT_CHAT_MEMBER');
+        }
+        return role;
+    }
+
+    async function assertGroupAdmin(conversationId: string, userId: string) {
+        const conv = await chatsRepo.findConversationById(conversationId);
+        if (!conv) {
+            throw new NotFoundError('Conversation not found', 'CHAT_NOT_FOUND');
+        }
+        if (conv.type !== 'group') {
+            throw new BadRequestError('Participant management is only valid for group chats', 'NOT_A_GROUP');
+        }
+        const role = await assertMember(conversationId, userId);
+        if (role !== 'admin' && role !== 'owner') {
+            throw new ForbiddenError('Group admin or owner privileges required', 'GROUP_ADMIN_REQUIRED');
+        }
+        return role;
+    }
+
     return {
         async listUserChats(userId: string) {
             return chatsRepo.listUserChats(userId);
@@ -26,11 +49,8 @@ export function createChatService(chatsRepo: ChatsRepository) {
         },
 
         async getMessages(conversationId: string, userId: string, options: { limit?: number; cursor?: string }) {
-            const role = await chatsRepo.getParticipantRole(conversationId, userId);
-            if (!role) {
-                throw new ForbiddenError('Not a member of this conversation', 'NOT_CHAT_MEMBER');
-            }
-            return chatsRepo.listMessages(conversationId, options);
+            await assertMember(conversationId, userId);
+            return chatsRepo.listMessages(conversationId, { ...options, viewerUserId: userId });
         },
 
         async sendMessage(input: {
@@ -44,18 +64,16 @@ export function createChatService(chatsRepo: ChatsRepository) {
             fileSize?: number | null;
             mimeType?: string | null;
             replyTo?: MessageItem['replyTo'];
+            replyToId?: string | null;
         }) {
-            const role = await chatsRepo.getParticipantRole(input.conversationId, input.userId);
-            if (!role) {
-                throw new ForbiddenError('Not a member of this conversation', 'NOT_CHAT_MEMBER');
-            }
+            await assertMember(input.conversationId, input.userId);
 
             if (!input.content?.trim() && !input.mediaUrl) {
                 throw new BadRequestError('Message must contain text content or mediaUrl', 'EMPTY_MESSAGE');
             }
 
             const participantIds = await chatsRepo.getConversationParticipantIds(input.conversationId);
-            const message = await chatsRepo.createMessage({
+            const { message, deduplicated } = await chatsRepo.createMessage({
                 conversationId: input.conversationId,
                 senderId: input.userId,
                 clientMessageId: input.clientMessageId,
@@ -66,27 +84,197 @@ export function createChatService(chatsRepo: ChatsRepository) {
                 fileSize: input.fileSize,
                 mimeType: input.mimeType,
                 replyTo: input.replyTo,
+                replyToId: input.replyToId,
             });
 
+            return { message, deduplicated, participantIds };
+        },
+
+        async editMessage(conversationId: string, messageId: string, userId: string, newContent: string) {
+            await assertMember(conversationId, userId);
+            const trimmed = newContent.trim();
+            if (!trimmed) {
+                throw new BadRequestError('Edited content cannot be empty', 'EMPTY_MESSAGE');
+            }
+
+            const existing = await chatsRepo.findMessageById(conversationId, messageId);
+            if (!existing) {
+                throw new NotFoundError('Message not found', 'MESSAGE_NOT_FOUND');
+            }
+            if (existing.senderId !== userId) {
+                throw new ForbiddenError('Only the original sender can edit this message', 'NOT_MESSAGE_OWNER');
+            }
+            if (existing.isSoftDeleted || existing.isDeleted) {
+                throw new BadRequestError('Deleted messages cannot be edited', 'MESSAGE_DELETED');
+            }
+
+            const message = await chatsRepo.editMessage(conversationId, messageId, trimmed);
+            const participantIds = await chatsRepo.getConversationParticipantIds(conversationId);
             return { message, participantIds };
         },
 
-        async toggleMute(conversationId: string, userId: string, isMuted: boolean) {
-            const role = await chatsRepo.getParticipantRole(conversationId, userId);
-            if (!role) {
-                throw new ForbiddenError('Not a member of this conversation', 'NOT_CHAT_MEMBER');
+        async deleteMessage(
+            conversationId: string,
+            messageId: string,
+            userId: string,
+            mode: 'everyone' | 'me'
+        ) {
+            await assertMember(conversationId, userId);
+
+            const existing = await chatsRepo.findMessageById(conversationId, messageId);
+            if (!existing) {
+                throw new NotFoundError('Message not found', 'MESSAGE_NOT_FOUND');
             }
+
+            if (mode === 'everyone') {
+                if (existing.senderId !== userId) {
+                    throw new ForbiddenError(
+                        'Only the original sender can delete this message for everyone',
+                        'NOT_MESSAGE_OWNER'
+                    );
+                }
+                const message = await chatsRepo.softDeleteForEveryone(conversationId, messageId);
+                const participantIds = await chatsRepo.getConversationParticipantIds(conversationId);
+                return { message, mode, participantIds };
+            }
+
+            const message = await chatsRepo.deleteForUser(conversationId, messageId, userId);
+            return { message, mode, participantIds: [userId] };
+        },
+
+        async toggleReaction(conversationId: string, messageId: string, userId: string, emoji: string) {
+            await assertMember(conversationId, userId);
+            const cleanEmoji = emoji.trim();
+            if (!cleanEmoji || cleanEmoji.length > 16) {
+                throw new BadRequestError('Valid reaction emoji is required', 'INVALID_REACTION');
+            }
+
+            const existing = await chatsRepo.findMessageById(conversationId, messageId);
+            if (!existing || existing.isSoftDeleted) {
+                throw new NotFoundError('Message not found or deleted', 'MESSAGE_NOT_FOUND');
+            }
+
+            const reactions = await chatsRepo.toggleReaction(conversationId, messageId, userId, cleanEmoji);
+            const participantIds = await chatsRepo.getConversationParticipantIds(conversationId);
+            return { messageId, reactions, participantIds };
+        },
+
+        async forwardMessage(
+            sourceConversationId: string,
+            messageId: string,
+            targetConversationId: string,
+            userId: string
+        ) {
+            await assertMember(sourceConversationId, userId);
+            await assertMember(targetConversationId, userId);
+
+            const sourceMessage = await chatsRepo.findMessageById(sourceConversationId, messageId);
+            if (!sourceMessage || sourceMessage.isSoftDeleted || sourceMessage.deletedFor?.includes(userId)) {
+                throw new NotFoundError('Source message not found or unavailable', 'MESSAGE_NOT_FOUND');
+            }
+
+            const { message } = await chatsRepo.createMessage({
+                conversationId: targetConversationId,
+                senderId: userId,
+                content: sourceMessage.content || sourceMessage.text || null,
+                messageType: sourceMessage.type,
+                mediaUrl: sourceMessage.mediaUrl || sourceMessage.fileUrl || null,
+                fileName: sourceMessage.fileName || null,
+                fileSize: sourceMessage.fileSize || null,
+                mimeType: sourceMessage.fileType || null,
+            });
+
+            const participantIds = await chatsRepo.getConversationParticipantIds(targetConversationId);
+            return { message, participantIds };
+        },
+
+        async markDelivered(conversationId: string, userId: string) {
+            await assertMember(conversationId, userId);
+            const updatedCount = await chatsRepo.markDelivered(conversationId, userId);
+            return { conversationId, updatedCount };
+        },
+
+        async markRead(conversationId: string, userId: string) {
+            await assertMember(conversationId, userId);
+            const updatedCount = await chatsRepo.markRead(conversationId, userId);
+            return { conversationId, updatedCount };
+        },
+
+        async togglePin(conversationId: string, userId: string, isPinned: boolean) {
+            await assertMember(conversationId, userId);
+            await chatsRepo.setPinState(conversationId, userId, isPinned);
+            return { conversationId, isPinned };
+        },
+
+        async toggleMute(conversationId: string, userId: string, isMuted: boolean) {
+            await assertMember(conversationId, userId);
             await chatsRepo.setMuteState(conversationId, userId, isMuted);
             return { conversationId, isMuted };
         },
 
         async archiveChat(conversationId: string, userId: string, isArchived: boolean) {
-            const role = await chatsRepo.getParticipantRole(conversationId, userId);
-            if (!role) {
-                throw new ForbiddenError('Not a member of this conversation', 'NOT_CHAT_MEMBER');
-            }
+            await assertMember(conversationId, userId);
             await chatsRepo.setArchiveState(conversationId, userId, isArchived);
             return { conversationId, isArchived };
+        },
+
+        async clearHistory(conversationId: string, userId: string) {
+            await assertMember(conversationId, userId);
+            const clearedCount = await chatsRepo.clearHistoryForUser(conversationId, userId);
+            return { conversationId, clearedCount };
+        },
+
+        async addGroupMembers(conversationId: string, actorUserId: string, memberIds: string[]) {
+            await assertGroupAdmin(conversationId, actorUserId);
+            const addedCount = await chatsRepo.addGroupMembers(conversationId, memberIds);
+            return { conversationId, addedCount };
+        },
+
+        async removeGroupMember(conversationId: string, actorUserId: string, targetUserId: string) {
+            const actorRole = await assertGroupAdmin(conversationId, actorUserId);
+            if (actorUserId === targetUserId) {
+                throw new BadRequestError('Use leave group endpoint to exit yourself', 'USE_LEAVE_ENDPOINT');
+            }
+            const targetRole = await chatsRepo.getParticipantRole(conversationId, targetUserId);
+            if (!targetRole) {
+                throw new NotFoundError('Target user is not a member of this group', 'NOT_CHAT_MEMBER');
+            }
+            if (targetRole === 'owner' && actorRole !== 'owner') {
+                throw new ForbiddenError('Cannot remove the group owner', 'CANNOT_REMOVE_OWNER');
+            }
+            await chatsRepo.removeGroupParticipant(conversationId, targetUserId);
+            return { conversationId, removedUserId: targetUserId };
+        },
+
+        async updateGroupMemberRole(
+            conversationId: string,
+            actorUserId: string,
+            targetUserId: string,
+            role: 'admin' | 'member'
+        ) {
+            await assertGroupAdmin(conversationId, actorUserId);
+            const targetRole = await chatsRepo.getParticipantRole(conversationId, targetUserId);
+            if (!targetRole) {
+                throw new NotFoundError('Target user is not a member of this group', 'NOT_CHAT_MEMBER');
+            }
+            if (targetRole === 'owner') {
+                throw new ForbiddenError('Group owner role cannot be modified', 'CANNOT_MODIFY_OWNER');
+            }
+            await chatsRepo.updateParticipantRole(conversationId, targetUserId, role);
+            return { conversationId, userId: targetUserId, role };
+        },
+
+        async leaveGroup(conversationId: string, userId: string) {
+            const conv = await chatsRepo.findConversationById(conversationId);
+            if (!conv) {
+                throw new NotFoundError('Conversation not found', 'CHAT_NOT_FOUND');
+            }
+            if (conv.type !== 'group') {
+                throw new BadRequestError('Only group conversations can be exited', 'NOT_A_GROUP');
+            }
+            await assertMember(conversationId, userId);
+            await chatsRepo.removeGroupParticipant(conversationId, userId);
+            return { conversationId, left: true };
         },
     };
 }

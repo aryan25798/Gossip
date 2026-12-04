@@ -1,6 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { v4 as uuidv4 } from "uuid";
-import { subscribeToMessages, sendMessage, loadOlderMessages, resetChatUnreadCount } from "../services/chatService";
+import {
+    subscribeToMessages,
+    subscribeToTyping,
+    sendMessage,
+    loadOlderMessages,
+    resetChatUnreadCount,
+} from "../services/chatService";
 import { preCacheMedia } from "../utils/mediaCache";
 
 export function useChatLogic(chat, currentUser) {
@@ -31,7 +37,7 @@ export function useChatLogic(chat, currentUser) {
         setTypingUsers({});
     }
 
-    // 1. Message Subscription via Supabase
+    // 1. Message Subscription via Supabase Realtime
     useEffect(() => {
         if (!chatId || !userId) return;
 
@@ -51,58 +57,88 @@ export function useChatLogic(chat, currentUser) {
         };
     }, [chatId, userId]);
 
-    // 2. Helper Functions
+    // 2. Typing Indicator Subscription via Broadcast
+    useEffect(() => {
+        if (!chatId || !userId) return;
+
+        const unsubscribe = subscribeToTyping(chatId, userId, (activeTypersMap) => {
+            setTypingUsers(activeTypersMap || {});
+        });
+
+        return () => {
+            unsubscribe();
+        };
+    }, [chatId, userId]);
+
+    // 3. Pagination: Load older messages
     const handleLoadMore = useCallback(async () => {
         if (!chatId || loadingHistory || !hasMoreMessages) return;
         const oldestMessage = historyMessages.length > 0 ? historyMessages[0] : messages[0];
         if (!oldestMessage) return;
 
         setLoadingHistory(true);
-        const olderMsgs = await loadOlderMessages(chatId, oldestMessage.timestamp);
-        if (olderMsgs.length < 30) setHasMoreMessages(false);
-        if (olderMsgs.length > 0) setHistoryMessages(prev => [...olderMsgs, ...prev]);
-        setLoadingHistory(false);
-    }, [chatId, historyMessages, messages, loadingHistory, hasMoreMessages]);
+        try {
+            const olderMsgs = await loadOlderMessages(chatId, oldestMessage.timestamp, 30, userId);
+            if (olderMsgs.length < 30) setHasMoreMessages(false);
+            if (olderMsgs.length > 0) {
+                setHistoryMessages((prev) => {
+                    const seen = new Set(prev.map((m) => m.id));
+                    const fresh = olderMsgs.filter((m) => !seen.has(m.id));
+                    return [...fresh, ...prev];
+                });
+            }
+        } finally {
+            setLoadingHistory(false);
+        }
+    }, [chatId, userId, historyMessages, messages, loadingHistory, hasMoreMessages]);
 
+    // 4. Send Message with Optimistic Queue & Client-ID Reconciliation
     const handleSendMessage = useCallback(async (text, replyContext, metadata) => {
         if (!chatId || !userId) return;
         const messageId = uuidv4();
         const optimisticMsg = {
             id: messageId,
             clientMessageId: messageId,
-            text: text,
+            text,
+            content: text,
             senderId: userId,
             senderName: currentUser.displayName || currentUser.email,
             timestamp: new Date().toISOString(),
             status: 'pending',
             type: 'text',
-            replyTo: replyContext,
+            replyTo: replyContext || null,
+            reactions: {},
             isOptimistic: true
         };
 
-        setPendingQueue(prev => [...prev, optimisticMsg]);
+        setPendingQueue((prev) => [...prev, optimisticMsg]);
 
         try {
             const sentMsg = await sendMessage(chatId, currentUser, text, replyContext, messageId, metadata);
-            // Clear from pendingQueue on success so clock icon disappears immediately
-            setPendingQueue(prev => prev.filter(m => m.id !== messageId && m.clientMessageId !== messageId));
+            setPendingQueue((prev) => prev.filter((m) => m.id !== messageId && m.clientMessageId !== messageId));
             if (sentMsg) {
-                setMessages(prev => {
-                    const exists = prev.some(m => m.id === sentMsg.id || (m.clientMessageId && m.clientMessageId === sentMsg.clientMessageId));
+                setMessages((prev) => {
+                    const exists = prev.some(
+                        (m) => m.id === sentMsg.id || (m.clientMessageId && m.clientMessageId === sentMsg.clientMessageId)
+                    );
                     if (exists) {
-                        return prev.map(m => (m.id === sentMsg.id || m.clientMessageId === sentMsg.clientMessageId) ? sentMsg : m);
+                        return prev.map((m) =>
+                            m.id === sentMsg.id || (sentMsg.clientMessageId && m.clientMessageId === sentMsg.clientMessageId)
+                                ? sentMsg
+                                : m
+                        );
                     }
                     return [...prev, sentMsg];
                 });
             }
         } catch (err) {
             console.error("Send failed:", err);
-            setPendingQueue(prev => prev.filter(m => m.id !== messageId));
+            setPendingQueue((prev) => prev.filter((m) => m.id !== messageId));
             throw err;
         }
     }, [chatId, userId, currentUser]);
 
-    // 3. Time/Ordering Utils
+    // 5. Time/Ordering Utils & Optimistic Deduplication
     const getMillis = (t) => {
         if (!t) return 0;
         if (typeof t.toMillis === 'function') return t.toMillis();
@@ -114,17 +150,21 @@ export function useChatLogic(chat, currentUser) {
 
     const activePendingQueue = useMemo(() => {
         if (pendingQueue.length === 0) return pendingQueue;
-        const dbIds = new Set(messages.map(m => m.id || m.clientMessageId));
-        return pendingQueue.filter(m => !dbIds.has(m.id));
+        const dbKeys = new Set();
+        for (const m of messages) {
+            if (m.id) dbKeys.add(m.id);
+            if (m.clientMessageId) dbKeys.add(m.clientMessageId);
+        }
+        return pendingQueue.filter((m) => !dbKeys.has(m.id) && !(m.clientMessageId && dbKeys.has(m.clientMessageId)));
     }, [messages, pendingQueue]);
 
-    // 4. Memoization Logic
     const sortedMessages = useMemo(() => {
         const uniqueMap = new Map();
 
         const process = (m) => {
             if (!m) return;
-            uniqueMap.set(m.id || m.clientMessageId, m);
+            const key = m.clientMessageId || m.id;
+            uniqueMap.set(key, m);
         };
 
         if (serverResults?.length > 0) serverResults.forEach(process);
@@ -135,11 +175,10 @@ export function useChatLogic(chat, currentUser) {
         return Array.from(uniqueMap.values()).sort((a, b) => {
             const tA = getMillis(a.timestamp);
             const tB = getMillis(b.timestamp);
-            return tA !== tB ? tA - tB : (a.id || '').localeCompare(b.id || '');
+            return tA !== tB ? tA - tB : String(a.id || '').localeCompare(String(b.id || ''));
         });
     }, [messages, historyMessages, serverResults, activePendingQueue]);
 
-    // 5. Display Logic
     const processMessages = useMemo(() => {
         return sortedMessages.map((msg, i) => {
             const nextMsg = sortedMessages[i + 1];
@@ -152,9 +191,11 @@ export function useChatLogic(chat, currentUser) {
     useEffect(() => {
         if (messages.length > 0) {
             const mediaUrls = messages
-                .map(m => m.mediaUrl || m.fileUrl || m.imageUrl || m.videoUrl)
-                .filter(url => !!url);
-            if (mediaUrls.length > 0) preCacheMedia(mediaUrls);
+                .map((m) => m.mediaUrl || m.fileUrl || m.imageUrl || m.videoUrl)
+                .filter((url) => !!url);
+            if (mediaUrls.length > 0) {
+                preCacheMedia(mediaUrls);
+            }
         }
     }, [messages]);
 
@@ -169,7 +210,7 @@ export function useChatLogic(chat, currentUser) {
         handleSendMessage,
         setServerResults,
         setPendingQueue,
-        pendingQueue,
-        signalMessages: []
+        pendingQueue: activePendingQueue,
+        signalMessages: sortedMessages
     };
 }

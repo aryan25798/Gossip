@@ -3,8 +3,10 @@ import { supabase } from '../supabase';
 
 const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 
-export const API_BASE_URL: string = RAW_API_BASE;
-export const isApiConfigured: boolean = Boolean(RAW_API_BASE);
+export const API_BASE_URL: string = RAW_API_BASE
+    ? (RAW_API_BASE.endsWith('/api/v1') ? RAW_API_BASE : `${RAW_API_BASE}/api/v1`)
+    : '';
+export const isApiConfigured: boolean = Boolean(API_BASE_URL);
 
 export class ApiClientError extends Error {
     public readonly status: number;

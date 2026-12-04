@@ -8,6 +8,8 @@ export function MessageList({
     chat,
     currentUser,
     handleDelete,
+    handleEdit,
+    handleForward,
     handleReact,
     setReplyTo,
     inputRef,
@@ -37,13 +39,15 @@ export function MessageList({
         chat,
         currentUser,
         handleDelete,
+        handleEdit,
+        handleForward,
         handleReact,
         setReplyTo,
         inputRef,
         onMediaClick,
         rtdbStatus,
         onCancelUpload
-    }), [chat, currentUser, handleDelete, handleReact, setReplyTo, inputRef, onMediaClick, rtdbStatus, onCancelUpload]);
+    }), [chat, currentUser, handleDelete, handleEdit, handleForward, handleReact, setReplyTo, inputRef, onMediaClick, rtdbStatus, onCancelUpload]);
 
     const itemContent = React.useCallback((index, msg, ctx) => {
         if (!msg) return null;
@@ -53,9 +57,11 @@ export function MessageList({
                 <Message
                     message={msg}
                     chat={ctx.chat}
-                    isOwn={msg.senderId === ctx.currentUser?.uid}
+                    isOwn={msg.senderId === (ctx.currentUser?.uid || ctx.currentUser?.id)}
                     showTail={msg.showTail}
                     onDelete={ctx.handleDelete}
+                    onEdit={ctx.handleEdit}
+                    onForward={ctx.handleForward}
                     onReact={ctx.handleReact}
                     onReply={(m) => {
                         ctx.setReplyTo(m);

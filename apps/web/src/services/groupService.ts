@@ -1,6 +1,7 @@
 import { supabase } from '../supabase';
+import { apiRequest, isApiConfigured } from '../lib/apiClient';
 
-async function assertGroupAdmin(chatId: string, adminId: string): Promise<void> {
+async function assertGroupAdminFallback(chatId: string, adminId: string): Promise<void> {
     if (!chatId || !adminId) throw new Error('Chat ID and admin ID are required.');
     const { data, error } = await supabase
         .from('conversation_participants')
@@ -14,6 +15,11 @@ async function assertGroupAdmin(chatId: string, adminId: string): Promise<void> 
 }
 
 export const exitGroup = async (chatId: string, userId: string): Promise<void> => {
+    if (isApiConfigured) {
+        await apiRequest(`/chats/${chatId}/leave`, { method: 'POST' });
+        return;
+    }
+
     const { error } = await supabase
         .from('conversation_participants')
         .delete()
@@ -24,8 +30,35 @@ export const exitGroup = async (chatId: string, userId: string): Promise<void> =
     }
 };
 
+export const addGroupParticipants = async (chatId: string, adminId: string, memberIds: string[]): Promise<void> => {
+    if (!memberIds.length) return;
+    if (isApiConfigured) {
+        await apiRequest(`/chats/${chatId}/members`, {
+            method: 'POST',
+            body: { memberIds },
+        });
+        return;
+    }
+
+    await assertGroupAdminFallback(chatId, adminId);
+    const rows = Array.from(new Set(memberIds)).map((uid) => ({
+        conversation_id: chatId,
+        user_id: uid,
+        role: 'member',
+    }));
+    const { error } = await supabase
+        .from('conversation_participants')
+        .upsert(rows, { onConflict: 'conversation_id,user_id', ignoreDuplicates: true });
+    if (error) throw error;
+};
+
 export const removeGroupParticipant = async (chatId: string, adminId: string, targetId: string): Promise<void> => {
-    await assertGroupAdmin(chatId, adminId);
+    if (isApiConfigured) {
+        await apiRequest(`/chats/${chatId}/members/${targetId}`, { method: 'DELETE' });
+        return;
+    }
+
+    await assertGroupAdminFallback(chatId, adminId);
     const { error } = await supabase
         .from('conversation_participants')
         .delete()
@@ -37,7 +70,15 @@ export const removeGroupParticipant = async (chatId: string, adminId: string, ta
 };
 
 export const promoteToAdmin = async (chatId: string, adminId: string, targetId: string): Promise<void> => {
-    await assertGroupAdmin(chatId, adminId);
+    if (isApiConfigured) {
+        await apiRequest(`/chats/${chatId}/members/${targetId}/role`, {
+            method: 'PATCH',
+            body: { role: 'admin' },
+        });
+        return;
+    }
+
+    await assertGroupAdminFallback(chatId, adminId);
     const { error } = await supabase
         .from('conversation_participants')
         .update({ role: 'admin' })
@@ -49,7 +90,15 @@ export const promoteToAdmin = async (chatId: string, adminId: string, targetId: 
 };
 
 export const dismissAdmin = async (chatId: string, adminId: string, targetId: string): Promise<void> => {
-    await assertGroupAdmin(chatId, adminId);
+    if (isApiConfigured) {
+        await apiRequest(`/chats/${chatId}/members/${targetId}/role`, {
+            method: 'PATCH',
+            body: { role: 'member' },
+        });
+        return;
+    }
+
+    await assertGroupAdminFallback(chatId, adminId);
     const { error } = await supabase
         .from('conversation_participants')
         .update({ role: 'member' })

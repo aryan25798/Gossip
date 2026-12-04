@@ -13,11 +13,14 @@ export function ChatHeader({
     startVideoCall,
     startVoiceCall,
     chat,
+    currentUserId,
     onBack,
     onShowInfo,
     onToggleSearch,
     showSearch,
     onDeleteChat,
+    onTogglePin,
+    onHideChat,
     canMessage = true
 }) {
     const [showHeaderMenu, setShowHeaderMenu] = useState(false);
@@ -137,10 +140,35 @@ export function ChatHeader({
                                 </button>
                                 <button
                                     className="w-full text-left px-4 py-3 text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
-                                    onClick={() => setShowHeaderMenu(false)}
+                                    onClick={() => {
+                                        setShowHeaderMenu(false);
+                                        onBack?.();
+                                    }}
                                 >
                                     Close chat
                                 </button>
+                                {onTogglePin && (
+                                    <button
+                                        className="w-full text-left px-4 py-3 text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
+                                        onClick={() => {
+                                            setShowHeaderMenu(false);
+                                            onTogglePin();
+                                        }}
+                                    >
+                                        {chat?.isPinned ? 'Unpin chat' : 'Pin chat'}
+                                    </button>
+                                )}
+                                {onHideChat && (
+                                    <button
+                                        className="w-full text-left px-4 py-3 text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
+                                        onClick={() => {
+                                            setShowHeaderMenu(false);
+                                            onHideChat();
+                                        }}
+                                    >
+                                        Archive / Hide chat
+                                    </button>
+                                )}
                                 <button
                                     className="w-full text-left px-4 py-3 text-[14px] text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 transition-colors font-medium"
                                     onClick={() => {
@@ -149,7 +177,7 @@ export function ChatHeader({
                                         if (reason && reason.trim()) {
                                             import('../../services/chatService').then(m => {
                                                 m.chatService.reportMessage({
-                                                    reporterId: otherUser?.currentUserId,
+                                                    reporterId: currentUserId || otherUser?.currentUserId,
                                                     reportedUserId: otherUser?.uid || otherUser?.id,
                                                     conversationId: chat?.id,
                                                     reason: reason.trim(),

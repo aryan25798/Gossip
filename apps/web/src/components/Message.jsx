@@ -1,5 +1,6 @@
 import React, { useState, memo } from 'react';
-import { FaCheck, FaCheckDouble, FaChevronDown, FaReply, FaCopy, FaPhone, FaVideo, FaTrash, FaDownload, FaFileAlt, FaFilePdf, FaFileWord, FaFileExcel, FaFilePowerpoint, FaFileArchive, FaFileAudio, FaPlay, FaPause, FaClock } from "react-icons/fa";
+import { FaCheck, FaCheckDouble, FaChevronDown, FaReply, FaCopy, FaPhone, FaVideo, FaTrash, FaDownload, FaEdit, FaShare } from "react-icons/fa";
+import { FaClock } from "react-icons/fa";
 import { cn } from "../lib/utils";
 import { format } from 'date-fns';
 import { GEMINI_BOT_ID } from '../constants';
@@ -9,8 +10,11 @@ import MessageBubble from './chat/MessageBubble';
 
 const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "👏"];
 
-const Message = memo(({ message, chat, isOwn, onDelete, onReply, onReact, onMediaClick, showBlueTicks: _showBlueTicks, showTail, currentStatus, onCancelUpload }) => {
+const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onReply, onReact, onMediaClick, showBlueTicks: _showBlueTicks, showTail, currentStatus, onCancelUpload }) => {
     const [showMenu, setShowMenu] = useState(false);
+    const [isEditing, setIsEditing] = useState(false);
+    const [editDraft, setEditDraft] = useState(message.text || "");
+    const [savingEdit, setSavingEdit] = useState(false);
 
     // Derive effective status
     const effectiveStatus = currentStatus || message.status;
@@ -36,6 +40,28 @@ const Message = memo(({ message, chat, isOwn, onDelete, onReply, onReact, onMedi
     const handleReply = () => {
         onReply(message);
         setShowMenu(false);
+    };
+
+    const handleStartEdit = () => {
+        setEditDraft(message.text || "");
+        setIsEditing(true);
+        setShowMenu(false);
+    };
+
+    const handleSaveEdit = async (e) => {
+        if (e) e.preventDefault();
+        const trimmed = editDraft.trim();
+        if (!trimmed || !onEdit || savingEdit) return;
+        setSavingEdit(true);
+        try {
+            await onEdit(message.id, trimmed);
+            setIsEditing(false);
+        } catch (err) {
+            console.error("Failed to edit message:", err);
+            alert(err?.message || "Failed to edit message.");
+        } finally {
+            setSavingEdit(false);
+        }
     };
 
     const handleEmojiClick = (emoji) => {
@@ -133,6 +159,16 @@ const Message = memo(({ message, chat, isOwn, onDelete, onReply, onReact, onMedi
                                     <button onClick={handleReply} className="w-full text-left px-4 py-2.5 hover:bg-surface-elevated flex items-center gap-3 text-[14px] text-text-1 font-medium transition-colors">
                                         <FaReply className="text-text-2 w-3.5 h-3.5" /> Reply
                                     </button>
+                                    {onForward && !message.isSoftDeleted && (
+                                        <button onClick={() => { onForward(message); setShowMenu(false); }} className="w-full text-left px-4 py-2.5 hover:bg-surface-elevated flex items-center gap-3 text-[14px] text-text-1 font-medium transition-colors">
+                                            <FaShare className="text-text-2 w-3.5 h-3.5" /> Forward
+                                        </button>
+                                    )}
+                                    {isOwn && onEdit && !message.isSoftDeleted && message.type === 'text' && (
+                                        <button onClick={handleStartEdit} className="w-full text-left px-4 py-2.5 hover:bg-surface-elevated flex items-center gap-3 text-[14px] text-text-1 font-medium transition-colors">
+                                            <FaEdit className="text-text-2 w-3.5 h-3.5" /> Edit
+                                        </button>
+                                    )}
                                     <button onClick={handleCopy} className="w-full text-left px-4 py-2.5 hover:bg-surface-elevated flex items-center gap-3 text-[14px] text-text-1 font-medium transition-colors">
                                         <FaCopy className="text-text-2 w-3.5 h-3.5" /> Copy
                                     </button>
@@ -191,6 +227,37 @@ const Message = memo(({ message, chat, isOwn, onDelete, onReply, onReact, onMedi
                                 <FaTrash className="text-[10px]" />
                                 <span>This message was deleted</span>
                             </div>
+                        ) : isEditing ? (
+                            <form onSubmit={handleSaveEdit} onClick={(e) => e.stopPropagation()} className="flex flex-col gap-2 py-1 px-1 min-w-[210px]">
+                                <input
+                                    type="text"
+                                    value={editDraft}
+                                    onChange={(e) => setEditDraft(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Escape') {
+                                            setIsEditing(false);
+                                        }
+                                    }}
+                                    autoFocus
+                                    className="w-full px-2.5 py-1.5 rounded-lg bg-surface text-text-1 border border-border/50 text-sm focus:outline-none focus:ring-2 focus:ring-primary/50"
+                                />
+                                <div className="flex justify-end gap-2 text-xs">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsEditing(false)}
+                                        className="px-2 py-1 rounded bg-black/10 dark:bg-white/10 hover:opacity-80"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={!editDraft.trim() || savingEdit}
+                                        className="px-2.5 py-1 rounded bg-primary text-white font-semibold disabled:opacity-50"
+                                    >
+                                        {savingEdit ? 'Saving...' : 'Save'}
+                                    </button>
+                                </div>
+                            </form>
                         ) : (
                             <MessageBubble
                                 message={message}
@@ -202,6 +269,9 @@ const Message = memo(({ message, chat, isOwn, onDelete, onReply, onReact, onMedi
 
                         {/* Timestamp & Status */}
                         <div className="flex items-center gap-1 self-end mt-1 min-w-[60px] justify-end pb-0.5 pr-1">
+                            {message.isEdited && !message.isSoftDeleted && (
+                                <span className="text-[10px] italic opacity-60 mr-1">edited</span>
+                            )}
                             <span className={cn(
                                 "text-[11px] font-normal min-w-fit opacity-60",
                                 isOwn ? "text-black dark:text-white" : "text-black dark:text-white"

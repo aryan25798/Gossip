@@ -2,8 +2,56 @@ import { v4 as uuidv4 } from 'uuid';
 import type { ChatSummary, MessageItem, ParticipantRole, ParticipantSummary } from '@gossip/shared';
 import type { SupabaseBackend } from '../plugins/supabase.js';
 
+interface RawMediaMetadata {
+    fileName?: string;
+    fileSize?: number;
+    mimeType?: string;
+    width?: number | null;
+    height?: number | null;
+}
+
+function mapRawMessage(m: Record<string, unknown>, senderName?: string): MessageItem {
+    const meta = (m.media_metadata as RawMediaMetadata | null) || null;
+    const isSoftDeleted = Boolean(m.is_deleted);
+    return {
+        id: String(m.id),
+        clientMessageId: m.client_message_id ? String(m.client_message_id) : undefined,
+        conversationId: String(m.conversation_id),
+        senderId: String(m.sender_id),
+        senderName: senderName || (m.users as { display_name?: string } | null)?.display_name || 'User',
+        text: isSoftDeleted ? 'This message was deleted' : String(m.content || ''),
+        content: isSoftDeleted ? '' : String(m.content || ''),
+        type: (m.message_type as MessageItem['type']) || 'text',
+        mediaUrl: (m.media_url as string | null) || null,
+        fileUrl: (m.media_url as string | null) || null,
+        fileName: meta?.fileName,
+        fileSize: meta?.fileSize ?? null,
+        fileType: meta?.mimeType ?? null,
+        status: (m.status as MessageItem['status']) || 'sent',
+        reactions: (m.reactions as Record<string, string>) || {},
+        replyTo: (m.reply_to as MessageItem['replyTo']) || null,
+        isEdited: Boolean(m.is_edited),
+        isDeleted: isSoftDeleted,
+        isSoftDeleted,
+        deletedFor: Array.isArray(m.deleted_for) ? (m.deleted_for as string[]) : [],
+        timestamp: String(m.created_at || new Date().toISOString()),
+    };
+}
+
 export function createChatsRepository(supabase: SupabaseBackend) {
     return {
+        async findConversationById(conversationId: string): Promise<{ id: string; type: string; title: string | null } | null> {
+            const client = supabase.getAdminClient();
+            const { data, error } = await client
+                .from('conversations')
+                .select('id, type, title')
+                .eq('id', conversationId)
+                .maybeSingle();
+
+            if (error) throw error;
+            return data as { id: string; type: string; title: string | null } | null;
+        },
+
         async getParticipantRole(conversationId: string, userId: string): Promise<ParticipantRole | null> {
             const client = supabase.getAdminClient();
             const { data, error } = await client
@@ -135,21 +183,27 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 .eq('conversations.type', 'direct');
 
             if (myParts?.length) {
-                const candidateIds = myParts.map((p) => p.conversation_id);
-                const { data: shared } = await client
-                    .from('conversation_participants')
-                    .select('conversation_id')
-                    .in('conversation_id', candidateIds)
-                    .eq('user_id', targetUserId);
-
-                if (shared?.length) {
-                    const existingId = String(shared[0].conversation_id);
-                    await client
+                for (const p of myParts) {
+                    const { data: partRows } = await client
                         .from('conversation_participants')
-                        .update({ is_archived: false })
-                        .eq('conversation_id', existingId)
-                        .eq('user_id', userId);
-                    return { chatId: existingId, created: false };
+                        .select('user_id')
+                        .eq('conversation_id', p.conversation_id);
+
+                    const memberSet = new Set((partRows || []).map((r) => String(r.user_id)));
+                    const isMatch =
+                        userId === targetUserId
+                            ? memberSet.size === 1 && memberSet.has(userId)
+                            : memberSet.has(userId) && memberSet.has(targetUserId);
+
+                    if (isMatch) {
+                        const existingId = String(p.conversation_id);
+                        await client
+                            .from('conversation_participants')
+                            .update({ is_archived: false })
+                            .eq('conversation_id', existingId)
+                            .eq('user_id', userId);
+                        return { chatId: existingId, created: false };
+                    }
                 }
             }
 
@@ -163,7 +217,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
 
             const partRows =
                 userId === targetUserId
-                    ? [{ conversation_id: convId, user_id: userId, role: 'member' }]
+                    ? [{ conversation_id: convId, user_id: userId, role: 'owner' }]
                     : [
                           { conversation_id: convId, user_id: userId, role: 'member' },
                           { conversation_id: convId, user_id: targetUserId, role: 'member' },
@@ -211,7 +265,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
 
         async listMessages(
             conversationId: string,
-            { limit = 30, cursor }: { limit?: number; cursor?: string }
+            { limit = 30, cursor, viewerUserId }: { limit?: number; cursor?: string; viewerUserId?: string }
         ): Promise<{ messages: MessageItem[]; nextCursor: string | null }> {
             const client = supabase.getAdminClient();
             const safeLimit = Math.min(Math.max(limit, 1), 100);
@@ -231,34 +285,27 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             if (error) throw error;
 
             const rows = (data || []).reverse();
-            const messages: MessageItem[] = rows.map((m) => {
-                const sender = m.users as unknown as { display_name?: string } | null;
-                return {
-                    id: String(m.id),
-                    clientMessageId: m.client_message_id || undefined,
-                    conversationId: String(m.conversation_id),
-                    senderId: String(m.sender_id),
-                    senderName: sender?.display_name || 'User',
-                    text: m.is_deleted ? 'This message was deleted' : (m.content || ''),
-                    content: m.is_deleted ? '' : (m.content || ''),
-                    type: (m.message_type as MessageItem['type']) || 'text',
-                    mediaUrl: m.media_url || null,
-                    fileUrl: m.media_url || null,
-                    fileName: m.file_name || undefined,
-                    fileSize: m.file_size || null,
-                    fileType: m.mime_type || null,
-                    status: (m.status as MessageItem['status']) || 'sent',
-                    reactions: (m.reactions as Record<string, string>) || {},
-                    replyTo: (m.reply_to as MessageItem['replyTo']) || null,
-                    isEdited: Boolean(m.is_edited),
-                    isDeleted: Boolean(m.is_deleted),
-                    isSoftDeleted: Boolean(m.is_deleted),
-                    timestamp: String(m.created_at),
-                };
-            });
+            const messages = rows
+                .map((m) => mapRawMessage(m as Record<string, unknown>))
+                .filter((m) => !viewerUserId || !m.deletedFor?.includes(viewerUserId));
 
-            const nextCursor = rows.length === safeLimit ? messages[0]?.timestamp || null : null;
+            const nextCursor = rows.length === safeLimit && rows[0]?.created_at
+                ? String(rows[0].created_at)
+                : null;
             return { messages, nextCursor };
+        },
+
+        async findMessageById(conversationId: string, messageId: string): Promise<MessageItem | null> {
+            const client = supabase.getAdminClient();
+            const { data, error } = await client
+                .from('messages')
+                .select('*, users(display_name, avatar_url)')
+                .eq('conversation_id', conversationId)
+                .eq('id', messageId)
+                .maybeSingle();
+
+            if (error) throw error;
+            return data ? mapRawMessage(data as Record<string, unknown>) : null;
         },
 
         async createMessage(input: {
@@ -272,11 +319,35 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             fileSize?: number | null;
             mimeType?: string | null;
             replyTo?: MessageItem['replyTo'];
-        }): Promise<MessageItem> {
+            replyToId?: string | null;
+        }): Promise<{ message: MessageItem; deduplicated: boolean }> {
             const client = supabase.getAdminClient();
             const clientMessageId = input.clientMessageId || uuidv4();
             const msgType = input.messageType || 'text';
             const cleanContent = input.content?.trim() || null;
+
+            const { data: existing } = await client
+                .from('messages')
+                .select('*, users(display_name, avatar_url)')
+                .eq('conversation_id', input.conversationId)
+                .eq('client_message_id', clientMessageId)
+                .maybeSingle();
+
+            if (existing) {
+                return {
+                    message: mapRawMessage(existing as Record<string, unknown>),
+                    deduplicated: true,
+                };
+            }
+
+            const mediaMetadata =
+                input.fileName || input.fileSize || input.mimeType
+                    ? {
+                          fileName: input.fileName || undefined,
+                          fileSize: input.fileSize ?? undefined,
+                          mimeType: input.mimeType || undefined,
+                      }
+                    : null;
 
             const { data, error } = await client
                 .from('messages')
@@ -287,46 +358,225 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                     content: cleanContent,
                     message_type: msgType,
                     media_url: input.mediaUrl || null,
-                    file_name: input.fileName || null,
-                    file_size: input.fileSize || null,
-                    mime_type: input.mimeType || null,
+                    media_metadata: mediaMetadata,
+                    reply_to_id: input.replyToId || input.replyTo?.id || null,
                     reply_to: input.replyTo || null,
                     status: 'sent',
                     is_deleted: false,
                     reactions: {},
                 })
-                .select('*')
+                .select('*, users(display_name, avatar_url)')
                 .single();
 
             if (error) throw error;
 
-            const preview = cleanContent || (msgType !== 'text' ? `[${msgType}]` : '');
+            const preview = cleanContent || (msgType !== 'text' ? `[${msgType.toUpperCase()}]` : '');
+            const timestamp = String(data.created_at || new Date().toISOString());
+
             await client
                 .from('conversations')
                 .update({
                     last_message_text: preview,
-                    last_message_at: data.created_at || new Date().toISOString(),
+                    last_message_at: timestamp,
+                    updated_at: timestamp,
                 })
                 .eq('id', input.conversationId);
 
+            // Unarchive and increment unread_count for all other participants
+            const { data: others } = await client
+                .from('conversation_participants')
+                .select('id, unread_count')
+                .eq('conversation_id', input.conversationId)
+                .neq('user_id', input.senderId);
+
+            for (const other of others || []) {
+                await client
+                    .from('conversation_participants')
+                    .update({
+                        unread_count: Number(other.unread_count || 0) + 1,
+                        is_archived: false,
+                    })
+                    .eq('id', other.id);
+            }
+
             return {
-                id: String(data.id),
-                clientMessageId: data.client_message_id || clientMessageId,
-                conversationId: String(data.conversation_id),
-                senderId: String(data.sender_id),
-                text: data.content || '',
-                content: data.content || '',
-                type: (data.message_type as MessageItem['type']) || 'text',
-                mediaUrl: data.media_url || null,
-                fileUrl: data.media_url || null,
-                fileName: data.file_name || undefined,
-                fileSize: data.file_size || null,
-                fileType: data.mime_type || null,
-                status: 'sent',
-                reactions: (data.reactions as Record<string, string>) || {},
-                replyTo: (data.reply_to as MessageItem['replyTo']) || null,
-                timestamp: String(data.created_at),
+                message: mapRawMessage(data as Record<string, unknown>),
+                deduplicated: false,
             };
+        },
+
+        async editMessage(conversationId: string, messageId: string, content: string): Promise<MessageItem> {
+            const client = supabase.getAdminClient();
+            const now = new Date().toISOString();
+            const { data, error } = await client
+                .from('messages')
+                .update({
+                    content: content.trim(),
+                    is_edited: true,
+                    edited_at: now,
+                    updated_at: now,
+                })
+                .eq('conversation_id', conversationId)
+                .eq('id', messageId)
+                .select('*, users(display_name, avatar_url)')
+                .single();
+
+            if (error) throw error;
+            return mapRawMessage(data as Record<string, unknown>);
+        },
+
+        async softDeleteForEveryone(conversationId: string, messageId: string): Promise<MessageItem> {
+            const client = supabase.getAdminClient();
+            const now = new Date().toISOString();
+            const { data, error } = await client
+                .from('messages')
+                .update({
+                    is_deleted: true,
+                    content: 'This message was deleted',
+                    media_url: null,
+                    updated_at: now,
+                })
+                .eq('conversation_id', conversationId)
+                .eq('id', messageId)
+                .select('*, users(display_name, avatar_url)')
+                .single();
+
+            if (error) throw error;
+            return mapRawMessage(data as Record<string, unknown>);
+        },
+
+        async deleteForUser(conversationId: string, messageId: string, userId: string): Promise<MessageItem> {
+            const client = supabase.getAdminClient();
+            const { data: current, error: fetchErr } = await client
+                .from('messages')
+                .select('deleted_for')
+                .eq('conversation_id', conversationId)
+                .eq('id', messageId)
+                .single();
+
+            if (fetchErr) throw fetchErr;
+            const list = Array.isArray(current.deleted_for) ? [...current.deleted_for] : [];
+            if (!list.includes(userId)) {
+                list.push(userId);
+            }
+
+            const { data, error } = await client
+                .from('messages')
+                .update({ deleted_for: list, updated_at: new Date().toISOString() })
+                .eq('conversation_id', conversationId)
+                .eq('id', messageId)
+                .select('*, users(display_name, avatar_url)')
+                .single();
+
+            if (error) throw error;
+            return mapRawMessage(data as Record<string, unknown>);
+        },
+
+        async toggleReaction(conversationId: string, messageId: string, userId: string, emoji: string): Promise<Record<string, string>> {
+            const client = supabase.getAdminClient();
+            const { data: row, error: fetchErr } = await client
+                .from('messages')
+                .select('reactions')
+                .eq('conversation_id', conversationId)
+                .eq('id', messageId)
+                .single();
+
+            if (fetchErr) throw fetchErr;
+
+            const nextReactions: Record<string, string> = { ...((row.reactions as Record<string, string>) || {}) };
+            if (nextReactions[userId] === emoji) {
+                delete nextReactions[userId];
+            } else {
+                nextReactions[userId] = emoji;
+            }
+
+            const { error: updateErr } = await client
+                .from('messages')
+                .update({ reactions: nextReactions, updated_at: new Date().toISOString() })
+                .eq('conversation_id', conversationId)
+                .eq('id', messageId);
+
+            if (updateErr) throw updateErr;
+            return nextReactions;
+        },
+
+        async markDelivered(conversationId: string, recipientUserId: string): Promise<number> {
+            const client = supabase.getAdminClient();
+            const now = new Date().toISOString();
+            const { data, error } = await client
+                .from('messages')
+                .update({ status: 'delivered', delivered_at: now })
+                .eq('conversation_id', conversationId)
+                .neq('sender_id', recipientUserId)
+                .eq('status', 'sent')
+                .select('id');
+
+            if (error) throw error;
+            return data?.length || 0;
+        },
+
+        async markRead(conversationId: string, readerUserId: string): Promise<number> {
+            const client = supabase.getAdminClient();
+            const now = new Date().toISOString();
+            const { data, error } = await client
+                .from('messages')
+                .update({ status: 'read', read_at: now })
+                .eq('conversation_id', conversationId)
+                .neq('sender_id', readerUserId)
+                .neq('status', 'read')
+                .select('id');
+
+            if (error) throw error;
+
+            await client
+                .from('conversation_participants')
+                .update({ unread_count: 0 })
+                .eq('conversation_id', conversationId)
+                .eq('user_id', readerUserId);
+
+            return data?.length || 0;
+        },
+
+        async clearHistoryForUser(conversationId: string, userId: string): Promise<number> {
+            const client = supabase.getAdminClient();
+            const { data: rows, error } = await client
+                .from('messages')
+                .select('id, deleted_for')
+                .eq('conversation_id', conversationId);
+
+            if (error) throw error;
+            let cleared = 0;
+            const now = new Date().toISOString();
+
+            for (const row of rows || []) {
+                const list = Array.isArray(row.deleted_for) ? [...row.deleted_for] : [];
+                if (!list.includes(userId)) {
+                    list.push(userId);
+                    await client
+                        .from('messages')
+                        .update({ deleted_for: list, updated_at: now })
+                        .eq('id', row.id);
+                    cleared += 1;
+                }
+            }
+
+            await client
+                .from('conversation_participants')
+                .update({ unread_count: 0 })
+                .eq('conversation_id', conversationId)
+                .eq('user_id', userId);
+
+            return cleared;
+        },
+
+        async setPinState(conversationId: string, userId: string, isPinned: boolean): Promise<void> {
+            const client = supabase.getAdminClient();
+            const { error } = await client
+                .from('conversation_participants')
+                .update({ is_pinned: isPinned })
+                .eq('conversation_id', conversationId)
+                .eq('user_id', userId);
+            if (error) throw error;
         },
 
         async setMuteState(conversationId: string, userId: string, isMuted: boolean): Promise<void> {
@@ -346,6 +596,43 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 .update({ is_archived: isArchived })
                 .eq('conversation_id', conversationId)
                 .eq('user_id', userId);
+            if (error) throw error;
+        },
+
+        async addGroupMembers(conversationId: string, memberIds: string[]): Promise<number> {
+            const client = supabase.getAdminClient();
+            const existing = new Set(await this.getConversationParticipantIds(conversationId));
+            const newIds = Array.from(new Set(memberIds)).filter((id) => id && !existing.has(id));
+            if (newIds.length === 0) return 0;
+
+            const { error } = await client.from('conversation_participants').insert(
+                newIds.map((userId) => ({
+                    conversation_id: conversationId,
+                    user_id: userId,
+                    role: 'member',
+                }))
+            );
+            if (error) throw error;
+            return newIds.length;
+        },
+
+        async removeGroupParticipant(conversationId: string, targetUserId: string): Promise<void> {
+            const client = supabase.getAdminClient();
+            const { error } = await client
+                .from('conversation_participants')
+                .delete()
+                .eq('conversation_id', conversationId)
+                .eq('user_id', targetUserId);
+            if (error) throw error;
+        },
+
+        async updateParticipantRole(conversationId: string, targetUserId: string, role: 'admin' | 'member'): Promise<void> {
+            const client = supabase.getAdminClient();
+            const { error } = await client
+                .from('conversation_participants')
+                .update({ role })
+                .eq('conversation_id', conversationId)
+                .eq('user_id', targetUserId);
             if (error) throw error;
         },
     };
