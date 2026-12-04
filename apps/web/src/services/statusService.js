@@ -1,4 +1,6 @@
 import { supabase } from '../supabase';
+import { apiRequest, isApiConfigured } from '../lib/apiClient';
+import { uploadManager } from './uploadManager';
 import { v4 as uuidv4 } from 'uuid';
 
 export const postStatus = async (user, type, content, caption = "", background = "") => {
@@ -7,6 +9,7 @@ export const postStatus = async (user, type, content, caption = "", background =
         let contentUrl = content;
 
         if (type !== 'text' && content instanceof File) {
+            uploadManager.validateFile(content);
             const ext = content.name.split('.').pop() || 'jpg';
             const filePath = `status/${userId}/${Date.now()}_${uuidv4()}.${ext}`;
 
@@ -24,6 +27,19 @@ export const postStatus = async (user, type, content, caption = "", background =
                 .getPublicUrl(filePath);
 
             contentUrl = publicData.publicUrl;
+        }
+
+        if (isApiConfigured) {
+            await apiRequest('/statuses', {
+                method: 'POST',
+                body: {
+                    type,
+                    content: contentUrl,
+                    caption: caption || '',
+                    background: type === 'text' ? (background || '#075e54') : null,
+                },
+            });
+            return;
         }
 
         const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -46,6 +62,19 @@ export const postStatus = async (user, type, content, caption = "", background =
         console.error("[statusService] postStatus error:", err);
         throw err;
     }
+};
+
+export const deleteStatus = async (statusId, userId = null) => {
+    if (!statusId) return false;
+    if (isApiConfigured) {
+        await apiRequest(`/statuses/${statusId}`, { method: 'DELETE' });
+        return true;
+    }
+    let query = supabase.from('user_statuses').delete().eq('id', statusId);
+    if (userId) query = query.eq('user_id', userId);
+    const { error } = await query;
+    if (error) throw error;
+    return true;
 };
 
 export const subscribeToMyStatus = (userId, callback) => {
@@ -104,21 +133,28 @@ export const subscribeToRecentUpdates = (userId, callback) => {
 
     const loadRecent = async () => {
         try {
-            // Postgres RLS policy automatically restricts selectable statuses to accepted friends and unexpired only
-            const { data } = await supabase
-                .from('user_statuses')
-                .select('*, users(id, display_name, avatar_url)')
-                .neq('user_id', userId)
-                .gt('expires_at', new Date().toISOString())
-                .order('created_at', { ascending: true });
+            let rows = null;
+            if (isApiConfigured) {
+                const res = await apiRequest('/statuses');
+                rows = (res?.statuses || []).filter((r) => r.user_id !== userId);
+            } else {
+                // Postgres RLS policy automatically restricts selectable statuses to accepted friends and unexpired only
+                const { data } = await supabase
+                    .from('user_statuses')
+                    .select('*, users(id, display_name, avatar_url)')
+                    .neq('user_id', userId)
+                    .gt('expires_at', new Date().toISOString())
+                    .order('created_at', { ascending: true });
+                rows = data;
+            }
 
-            if (!data || data.length === 0) {
+            if (!rows || rows.length === 0) {
                 callback({ recent: [], viewed: [] });
                 return;
             }
 
             const userGroups = new Map();
-            data.forEach(r => {
+            rows.forEach(r => {
                 const u = r.users;
                 if (!userGroups.has(r.user_id)) {
                     userGroups.set(r.user_id, {

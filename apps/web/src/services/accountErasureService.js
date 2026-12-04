@@ -1,4 +1,5 @@
 import { supabase } from '../supabase';
+import { apiRequest, isApiConfigured } from '../lib/apiClient';
 
 async function purgeUserStorage(targetUserId) {
     const bucket = supabase.storage.from('novachat-media');
@@ -74,6 +75,12 @@ export const accountErasureService = {
      */
     eraseAccount: async (targetUserId, executingAdmin = null) => {
         if (!targetUserId) throw new Error('Target user ID is required');
+
+        if (isApiConfigured) {
+            await purgeUserStorage(targetUserId);
+            const res = await apiRequest(`/admin/users/${targetUserId}`, { method: 'DELETE' });
+            return res?.result ?? res;
+        }
 
         const { adminId, adminEmail } = await resolveAdminActor(executingAdmin);
 

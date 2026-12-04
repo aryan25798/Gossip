@@ -5,6 +5,7 @@ import {
     SAFE_MEDIA_MIME_TYPES,
 } from '@gossip/shared';
 import { supabase, SUPABASE_URL, isSupabaseConfigured } from '../supabase';
+import { apiRequest, isApiConfigured } from '../lib/apiClient';
 
 export const MAX_FILE_SIZE = MAX_FILE_SIZE_BYTES;
 export const DEFAULT_CHUNK_SIZE = DEFAULT_TUS_CHUNK_BYTES;
@@ -31,6 +32,7 @@ export interface UploadResumableParams {
     file: File;
     bucket?: string;
     objectPath: string;
+    conversationId?: string;
     onProgress?: (event: UploadProgressEvent) => void;
     signal?: AbortSignal | null;
     uploadId?: string | null;
@@ -64,6 +66,7 @@ export class UploadManager {
         file,
         bucket = 'novachat-media',
         objectPath,
+        conversationId,
         onProgress = () => {},
         signal = null,
         uploadId = null,
@@ -78,6 +81,18 @@ export class UploadManager {
         const authToken = session?.access_token;
         if (!authToken) {
             throw new Error('Authentication required before uploading media.');
+        }
+
+        if (isApiConfigured) {
+            await apiRequest('/media/presigned-url', {
+                method: 'POST',
+                body: {
+                    fileName: file.name,
+                    fileType: file.type || 'application/octet-stream',
+                    fileSize: file.size,
+                    ...(conversationId ? { conversationId } : {}),
+                },
+            });
         }
 
         return new Promise<UploadResult>((resolve, reject) => {

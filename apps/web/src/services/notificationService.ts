@@ -1,4 +1,5 @@
 import { supabase } from '../supabase';
+import { apiRequest, isApiConfigured } from '../lib/apiClient';
 
 export interface NotificationRow {
     id: string;
@@ -27,6 +28,34 @@ export const notificationService = {
     ): Promise<PaginatedNotifications> => {
         if (!userId) {
             return { notifications: [], totalCount: 0, unreadCount: 0, page, pageSize, totalPages: 1 };
+        }
+
+        if (isApiConfigured) {
+            try {
+                const qs = new URLSearchParams({
+                    page: String(page),
+                    pageSize: String(pageSize),
+                    unreadOnly: String(Boolean(unreadOnly)),
+                });
+                const res = await apiRequest<{
+                    items: NotificationRow[];
+                    totalCount: number;
+                    unreadCount: number;
+                    page: number;
+                    pageSize: number;
+                    totalPages: number;
+                }>(`/notifications?${qs.toString()}`);
+                return {
+                    notifications: res.items || [],
+                    totalCount: res.totalCount || 0,
+                    unreadCount: res.unreadCount || 0,
+                    page: res.page || page,
+                    pageSize: res.pageSize || pageSize,
+                    totalPages: res.totalPages || 1,
+                };
+            } catch (err) {
+                console.warn('[notificationService] API fetch failed, falling back to RLS query:', err);
+            }
         }
 
         const from = (page - 1) * pageSize;
@@ -66,6 +95,10 @@ export const notificationService = {
     },
 
     markAsRead: async (notificationId: string, userId: string | null = null) => {
+        if (isApiConfigured) {
+            await apiRequest(`/notifications/${notificationId}/read`, { method: 'PATCH' });
+            return { error: null };
+        }
         let query = supabase.from('notifications').update({ is_read: true }).eq('id', notificationId);
         if (userId) query = query.eq('user_id', userId);
         return query;
@@ -73,10 +106,18 @@ export const notificationService = {
 
     markAllAsRead: async (userId: string) => {
         if (!userId) return;
+        if (isApiConfigured) {
+            await apiRequest('/notifications/read-all', { method: 'POST' });
+            return { error: null };
+        }
         return supabase.from('notifications').update({ is_read: true }).eq('user_id', userId);
     },
 
     deleteNotification: async (notificationId: string, userId: string | null = null) => {
+        if (isApiConfigured) {
+            await apiRequest(`/notifications/${notificationId}`, { method: 'DELETE' });
+            return { error: null };
+        }
         let query = supabase.from('notifications').delete().eq('id', notificationId);
         if (userId) query = query.eq('user_id', userId);
         return query;
@@ -84,6 +125,10 @@ export const notificationService = {
 
     bulkDeleteNotifications: async (ids: string[] = [], userId: string | null = null) => {
         if (!ids.length) return;
+        if (isApiConfigured) {
+            await Promise.all(ids.map((id) => apiRequest(`/notifications/${id}`, { method: 'DELETE' })));
+            return { error: null };
+        }
         let query = supabase.from('notifications').delete().in('id', ids);
         if (userId) query = query.eq('user_id', userId);
         return query;

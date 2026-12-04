@@ -1,4 +1,5 @@
 import { supabase } from '../supabase';
+import { apiRequest, isApiConfigured } from '../lib/apiClient';
 
 export interface DirectoryUser {
     id: string;
@@ -49,6 +50,17 @@ export const userService = {
     searchUsers: async (searchTerm: string, currentUserId: string): Promise<DirectoryUser[]> => {
         const cleaned = sanitizeSearchTerm(searchTerm);
         if (!cleaned) return [];
+
+        if (isApiConfigured) {
+            try {
+                const res = await apiRequest<{ users: DirectoryUser[] }>(
+                    `/users/search?q=${encodeURIComponent(cleaned)}&limit=20`
+                );
+                return res.users || [];
+            } catch (err) {
+                console.warn('[userService] API search failed, falling back to RLS query:', err);
+            }
+        }
 
         const term = `%${cleaned}%`;
         const { data, error } = await supabase
@@ -163,6 +175,48 @@ export const userService = {
         if (!ids || ids.length === 0) return [];
         const { data } = await supabase.from('users').select('*').in('id', ids);
         return ((data || []) as RawUserRow[]).map(mapUser);
+    },
+
+    updateProfile: async (
+        userId: string,
+        updates: { displayName?: string; aboutStatus?: string; avatarUrl?: string | null }
+    ): Promise<DirectoryUser | null> => {
+        if (isApiConfigured) {
+            const res = await apiRequest<{ user: DirectoryUser }>('/users/profile', {
+                method: 'PUT',
+                body: updates,
+            });
+            return res.user || null;
+        }
+        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (updates.displayName !== undefined) {
+            patch.display_name = updates.displayName.trim();
+            patch.searchable_name = updates.displayName.trim().toLowerCase();
+        }
+        if (updates.aboutStatus !== undefined) patch.about_status = updates.aboutStatus.trim();
+        if (updates.avatarUrl !== undefined) patch.avatar_url = updates.avatarUrl;
+        const { data, error } = await supabase.from('users').update(patch).eq('id', userId).select('*').maybeSingle();
+        if (error) throw error;
+        return data ? mapUser(data as RawUserRow) : null;
+    },
+
+    updateLocation: async (
+        userId: string,
+        coords: { latitude: number; longitude: number; platform?: string; userAgent?: string }
+    ) => {
+        if (isApiConfigured) {
+            return apiRequest('/users/location', { method: 'POST', body: coords });
+        }
+        const { error } = await supabase.from('user_locations').upsert({
+            user_id: userId,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            platform: coords.platform || null,
+            user_agent: coords.userAgent || null,
+            updated_at: new Date().toISOString(),
+        });
+        if (error) throw error;
+        return { saved: true };
     },
 };
 

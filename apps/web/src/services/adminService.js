@@ -1,4 +1,5 @@
 import { supabase } from '../supabase';
+import { apiRequest, isApiConfigured } from '../lib/apiClient';
 import { accountErasureService } from './accountErasureService';
 
 export const adminService = {
@@ -175,6 +176,13 @@ export const adminService = {
     // 4. User Moderation: Single & Bulk Ban / Unban
     // ----------------------------------------------------
     banUser: async (userId, isBanned = true, adminInfo = null) => {
+        if (isApiConfigured) {
+            return apiRequest(`/admin/users/${userId}/ban`, {
+                method: 'POST',
+                body: { isBanned: Boolean(isBanned) },
+            });
+        }
+
         const { data, error } = await supabase
             .from('users')
             .update({ is_banned: isBanned, updated_at: new Date().toISOString() })
@@ -197,6 +205,18 @@ export const adminService = {
 
     bulkBanUsers: async (userIds = [], isBanned = true, adminInfo = null) => {
         if (!userIds.length) return { success: true, count: 0 };
+
+        if (isApiConfigured) {
+            await Promise.all(
+                userIds.map((uid) =>
+                    apiRequest(`/admin/users/${uid}/ban`, {
+                        method: 'POST',
+                        body: { isBanned: Boolean(isBanned) },
+                    })
+                )
+            );
+            return { success: true, count: userIds.length };
+        }
 
         const { error } = await supabase
             .from('users')
@@ -272,6 +292,13 @@ export const adminService = {
     },
 
     updateReportStatus: async (reportId, updates = {}, adminInfo = null) => {
+        if (isApiConfigured) {
+            return apiRequest(`/admin/reports/${reportId}`, {
+                method: 'PATCH',
+                body: updates,
+            });
+        }
+
         const { data, error } = await supabase
             .from('message_reports')
             .update({
@@ -339,6 +366,11 @@ export const adminService = {
     },
 
     hardDeleteMessage: async (messageId, adminInfo = null) => {
+        if (isApiConfigured) {
+            await apiRequest(`/admin/messages/${messageId}`, { method: 'DELETE' });
+            return true;
+        }
+
         const { error } = await supabase.from('messages').delete().eq('id', messageId);
         if (error) throw error;
 
@@ -657,6 +689,22 @@ export const adminService = {
     },
 
     getAuditLogsPaginated: async ({ page = 1, pageSize = 20, action = 'all' }) => {
+        if (isApiConfigured) {
+            const qs = new URLSearchParams({
+                page: String(page),
+                pageSize: String(pageSize),
+                ...(action && action !== 'all' ? { action } : {}),
+            });
+            const res = await apiRequest(`/admin/audit-logs?${qs.toString()}`);
+            return {
+                logs: res?.items || res?.logs || [],
+                totalCount: res?.totalCount || 0,
+                page: res?.page || page,
+                pageSize: res?.pageSize || pageSize,
+                totalPages: res?.totalPages || 1,
+            };
+        }
+
         const from = (page - 1) * pageSize;
         const to = from + pageSize - 1;
 
