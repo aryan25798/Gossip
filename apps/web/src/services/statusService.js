@@ -1,9 +1,10 @@
 import { supabase } from '../supabase';
 import { apiRequest, isApiConfigured } from '../lib/apiClient';
 import { uploadManager } from './uploadManager';
+import { chatService } from './chatService';
 import { v4 as uuidv4 } from 'uuid';
 
-export const postStatus = async (user, type, content, caption = "", background = "") => {
+export const postStatus = async (user, type, content, caption = '', background = '') => {
     try {
         const userId = user.uid || user.id;
         let contentUrl = content;
@@ -17,7 +18,7 @@ export const postStatus = async (user, type, content, caption = "", background =
                 .from('novachat-media')
                 .upload(filePath, content, {
                     cacheControl: '3600',
-                    upsert: false
+                    upsert: false,
                 });
 
             if (error) throw error;
@@ -30,7 +31,7 @@ export const postStatus = async (user, type, content, caption = "", background =
         }
 
         if (isApiConfigured) {
-            await apiRequest('/statuses', {
+            const res = await apiRequest('/statuses', {
                 method: 'POST',
                 body: {
                     type,
@@ -39,12 +40,12 @@ export const postStatus = async (user, type, content, caption = "", background =
                     background: type === 'text' ? (background || '#075e54') : null,
                 },
             });
-            return;
+            return res?.status || true;
         }
 
         const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
-        const { error: insertError } = await supabase
+        const { data: inserted, error: insertError } = await supabase
             .from('user_statuses')
             .insert({
                 user_id: userId,
@@ -54,12 +55,16 @@ export const postStatus = async (user, type, content, caption = "", background =
                 content_url: contentUrl,
                 caption: caption || '',
                 background: type === 'text' ? background : null,
-                expires_at: expiresAt
-            });
+                expires_at: expiresAt,
+                viewed_by: [],
+            })
+            .select('*')
+            .single();
 
         if (insertError) throw insertError;
+        return inserted;
     } catch (err) {
-        console.error("[statusService] postStatus error:", err);
+        console.error('[statusService] postStatus error:', err);
         throw err;
     }
 };
@@ -77,139 +82,145 @@ export const deleteStatus = async (statusId, userId = null) => {
     return true;
 };
 
-export const subscribeToMyStatus = (userId, callback) => {
-    if (!userId) return () => {};
+export const fetchStatusFeed = async (currentUser) => {
+    const userId = currentUser?.uid || currentUser?.id;
+    if (!userId) {
+        return { myStatus: null, friendGroups: [], viewedIds: new Set() };
+    }
 
-    const loadMyStatus = async () => {
-        try {
-            const { data } = await supabase
-                .from('user_statuses')
-                .select('*')
-                .eq('user_id', userId)
-                .gt('expires_at', new Date().toISOString())
-                .order('created_at', { ascending: true });
+    let rows = [];
+    if (isApiConfigured) {
+        const res = await apiRequest('/statuses');
+        rows = res?.statuses || [];
+    } else {
+        const { data, error } = await supabase
+            .from('user_statuses')
+            .select('*, users(id, display_name, avatar_url)')
+            .gt('expires_at', new Date().toISOString())
+            .order('created_at', { ascending: true });
+        if (error) throw error;
+        rows = data || [];
+    }
 
-            if (!data || data.length === 0) {
-                callback(null);
-                return;
+    const myItems = [];
+    const friendGroupMap = new Map();
+    const viewedIds = new Set();
+
+    for (const r of rows) {
+        const item = {
+            id: r.id,
+            type: r.type || r.media_type || 'text',
+            content: r.content || r.content_url,
+            url: r.content || r.content_url,
+            caption: r.caption || '',
+            background: r.background || '#111827',
+            timestamp: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+            viewedBy: Array.isArray(r.viewed_by) ? r.viewed_by : [],
+        };
+
+        if (r.user_id === userId) {
+            myItems.push(item);
+        } else {
+            const hasViewed =
+                Boolean(r.viewerHasViewed) ||
+                (Array.isArray(r.viewed_by) && r.viewed_by.some((v) => v.userId === userId));
+            if (hasViewed) {
+                viewedIds.add(r.id);
             }
 
-            const formatted = {
-                userId,
-                userName: 'My status',
-                items: data.map(r => ({
-                    id: r.id,
-                    type: r.type,
-                    url: r.content,
-                    content: r.content,
-                    caption: r.caption,
-                    background: r.background,
-                    timestamp: r.created_at
-                }))
-            };
-            callback(formatted);
-        } catch (err) {
-            console.error("[statusService] loadMyStatus error:", err);
+            const u = r.users;
+            if (!friendGroupMap.has(r.user_id)) {
+                friendGroupMap.set(r.user_id, {
+                    id: r.user_id,
+                    user: {
+                        uid: r.user_id,
+                        displayName: u?.display_name || 'Friend',
+                        photoURL: u?.avatar_url || null,
+                    },
+                    statuses: [],
+                });
+            }
+            friendGroupMap.get(r.user_id).statuses.push(item);
+        }
+    }
+
+    const myStatus =
+        myItems.length > 0
+            ? {
+                  id: userId,
+                  user: {
+                      uid: userId,
+                      displayName: currentUser?.displayName || 'My Status',
+                      photoURL: currentUser?.photoURL || null,
+                  },
+                  statuses: myItems,
+              }
+            : null;
+
+    return {
+        myStatus,
+        friendGroups: Array.from(friendGroupMap.values()),
+        viewedIds,
+    };
+};
+
+export const markStatusAsViewed = async (statusIdOrGroupId, maybeStatusId = null) => {
+    const statusId = maybeStatusId || statusIdOrGroupId;
+    if (!statusId || !isApiConfigured) return false;
+    try {
+        await apiRequest(`/statuses/${statusId}/view`, { method: 'POST' });
+        return true;
+    } catch (err) {
+        console.warn('[statusService] markStatusAsViewed warning:', err);
+        return false;
+    }
+};
+
+export const replyToStatus = async (currentUser, targetUser, status, text) => {
+    const senderId = currentUser?.uid || currentUser?.id;
+    const targetId = targetUser?.uid || targetUser?.id;
+    if (!senderId || !targetId || !text?.trim()) return false;
+
+    const chatId = await chatService.createDirectChat(senderId, targetId);
+    if (!chatId) return false;
+
+    const prefix = status?.caption ? `Status reply ("${status.caption}"): ` : 'Status reply: ';
+    await chatService.sendMessage(chatId, senderId, `${prefix}${text.trim()}`);
+    return true;
+};
+
+export const subscribeToMyStatus = (userId, callback) => {
+    if (!userId) return () => {};
+    const loadMy = async () => {
+        try {
+            const { myStatus } = await fetchStatusFeed({ uid: userId });
+            callback(myStatus);
+        } catch {
             callback(null);
         }
     };
-
-    loadMyStatus();
-
+    loadMy();
     const channel = supabase
         .channel(`my_status_${userId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'user_statuses', filter: `user_id=eq.${userId}` }, () => {
-            loadMyStatus();
-        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'user_statuses', filter: `user_id=eq.${userId}` }, loadMy)
         .subscribe();
-
-    return () => {
-        supabase.removeChannel(channel);
-    };
+    return () => supabase.removeChannel(channel);
 };
 
 export const subscribeToRecentUpdates = (userId, callback) => {
     if (!userId) return () => {};
-
-    const loadRecent = async () => {
+    const load = async () => {
         try {
-            let rows = null;
-            if (isApiConfigured) {
-                const res = await apiRequest('/statuses');
-                rows = (res?.statuses || []).filter((r) => r.user_id !== userId);
-            } else {
-                // Postgres RLS policy automatically restricts selectable statuses to accepted friends and unexpired only
-                const { data } = await supabase
-                    .from('user_statuses')
-                    .select('*, users(id, display_name, avatar_url)')
-                    .neq('user_id', userId)
-                    .gt('expires_at', new Date().toISOString())
-                    .order('created_at', { ascending: true });
-                rows = data;
-            }
-
-            if (!rows || rows.length === 0) {
-                callback({ recent: [], viewed: [] });
-                return;
-            }
-
-            const userGroups = new Map();
-            rows.forEach(r => {
-                const u = r.users;
-                if (!userGroups.has(r.user_id)) {
-                    userGroups.set(r.user_id, {
-                        userId: r.user_id,
-                        userName: u?.display_name || 'Friend',
-                        userPhoto: u?.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${r.user_id}`,
-                        items: []
-                    });
-                }
-                userGroups.get(r.user_id).items.push({
-                    id: r.id,
-                    type: r.type,
-                    url: r.content,
-                    content: r.content,
-                    caption: r.caption,
-                    background: r.background,
-                    timestamp: r.created_at
-                });
-            });
-
-            callback({ recent: Array.from(userGroups.values()), viewed: [] });
-        } catch (err) {
-            console.error("[statusService] loadRecent error:", err);
+            const { friendGroups } = await fetchStatusFeed({ uid: userId });
+            callback({ recent: friendGroups, viewed: [] });
+        } catch {
             callback({ recent: [], viewed: [] });
         }
     };
-
-    loadRecent();
-
+    load();
     const channel = supabase
-        .channel(`all_statuses`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'user_statuses' }, () => {
-            loadRecent();
-        })
+        .channel(`all_statuses_${userId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'user_statuses' }, load)
         .subscribe();
-
-    return () => {
-        supabase.removeChannel(channel);
-    };
-};
-
-export const subscribeToStatusFeed = (_userId, _onSignal) => {
-    return () => {};
-};
-
-export const syncStatuses = async () => {
-    return { updates: [] };
-};
-
-export const markStatusAsViewed = async (_statusId, _viewerId) => {
-    // No-op / Supabase placeholder
-    return true;
-};
-
-export const replyToStatus = async (_status, _currentUser, _text) => {
-    // Send standard direct message to status owner
-    return true;
+    return () => supabase.removeChannel(channel);
 };

@@ -1,14 +1,22 @@
 import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { IoClose, IoChevronBack, IoPaperPlane, IoVolumeMute, IoVolumeHigh, IoChevronUp } from "react-icons/io5";
+import { IoClose, IoChevronBack, IoPaperPlane, IoVolumeMute, IoVolumeHigh, IoChevronUp, IoEyeOutline, IoTrashOutline } from "react-icons/io5";
 import { FaEllipsisV } from "react-icons/fa";
 import { Avatar } from "../ui/Avatar";
 import { formatDistanceToNow } from "date-fns";
 import { useAuth } from "../../contexts/AuthContext";
-import { markStatusAsViewed, replyToStatus } from "../../services/statusService";
+import { useStatus } from "../../contexts/StatusContext";
+import { replyToStatus } from "../../services/statusService";
+
+const toSafeDate = (ts) => {
+    if (!ts) return new Date();
+    if (typeof ts.toDate === 'function') return ts.toDate();
+    return new Date(ts);
+};
 
 const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
     const { currentUser } = useAuth();
+    const { markViewed, deleteStatus } = useStatus();
     const [currentGroup, setCurrentGroup] = useState(statusGroup);
 
     // Sync if statusGroup prop changes
@@ -21,20 +29,17 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
     const [replyText, setReplyText] = useState("");
     const [showMenu, setShowMenu] = useState(false);
     const [muted, setMuted] = useState(false);
+    const [showViewers, setShowViewers] = useState(false);
 
     const currentStatus = currentGroup?.statuses[currentIndex];
+    const isOwnStatus = currentGroup?.user?.uid === (currentUser?.uid || currentUser?.id);
+    const viewers = Array.isArray(currentStatus?.viewedBy) ? currentStatus.viewedBy : [];
 
-    // Mark as viewed
+    // Mark as viewed when watching a friend's status
     useEffect(() => {
-        if (!currentStatus || !currentUser) return;
-        if (currentGroup.user.uid !== currentUser.uid) {
-            markStatusAsViewed(
-                currentGroup.id || currentGroup.user.uid,
-                currentStatus.id,
-                currentUser.uid
-            );
-        }
-    }, [currentStatus, currentGroup, currentUser]);
+        if (!currentStatus || !currentUser || isOwnStatus) return;
+        markViewed(currentStatus.id);
+    }, [currentStatus, currentUser, isOwnStatus, markViewed]);
 
     const videoRef = useRef(null);
     const [duration, setDuration] = useState(5000);
@@ -188,7 +193,7 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                             <div className="flex flex-col">
                                 <span className="font-semibold text-sm">{currentGroup.user.displayName}</span>
                                 <span className="text-xs text-white/70">
-                                    {currentStatus.timestamp ? formatDistanceToNow(currentStatus.timestamp.toDate()) : 'Just now'}
+                                    {currentStatus.timestamp ? formatDistanceToNow(toSafeDate(currentStatus.timestamp)) : 'Just now'}
                                 </span>
                             </div>
                         </div>
@@ -197,7 +202,7 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                 <FaEllipsisV />
                             </button>
                             {showMenu && (
-                                <div className="absolute right-0 top-10 bg-[#233138] text-[#d1d7db] py-2 rounded shadow-xl w-40 z-50">
+                                <div className="absolute right-0 top-10 bg-[#233138] text-[#d1d7db] py-2 rounded shadow-xl w-44 z-50">
                                     <button
                                         className="w-full text-left px-4 py-2 hover:bg-[#111b21] flex items-center gap-2"
                                         onClick={() => { setMuted(!muted); setShowMenu(false); }}
@@ -205,6 +210,19 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                         {muted ? <IoVolumeHigh /> : <IoVolumeMute />}
                                         {muted ? "Unmute" : "Mute"}
                                     </button>
+                                    {isOwnStatus && (
+                                        <button
+                                            className="w-full text-left px-4 py-2 hover:bg-[#111b21] text-red-400 flex items-center gap-2"
+                                            onClick={async () => {
+                                                setShowMenu(false);
+                                                await deleteStatus(currentStatus.id);
+                                                onClose();
+                                            }}
+                                        >
+                                            <IoTrashOutline />
+                                            Delete status
+                                        </button>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -262,8 +280,59 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                         )}
                     </div>
 
-                    {/* Footer / Reply - Only if not own status */}
-                    {currentUser?.uid !== currentGroup.user.uid && (
+                    {/* Footer / Reply (friend) OR Viewers Eye Bar (own status) */}
+                    {isOwnStatus ? (
+                        <div className="absolute bottom-0 w-full z-40 p-4 bg-gradient-to-t from-black/80 to-transparent flex flex-col items-center">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const next = !showViewers;
+                                    setShowViewers(next);
+                                    setIsPaused(next);
+                                }}
+                                className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-medium backdrop-blur-sm transition-colors"
+                            >
+                                <IoEyeOutline className="w-5 h-5" />
+                                <span>{viewers.length}</span>
+                                <IoChevronUp className={`w-4 h-4 transition-transform ${showViewers ? 'rotate-180' : ''}`} />
+                            </button>
+
+                            {showViewers && (
+                                <div className="mt-3 w-full max-w-md bg-[#111b21] border border-white/10 rounded-2xl p-4 text-white max-h-64 overflow-y-auto shadow-2xl">
+                                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
+                                        <span className="text-sm font-semibold">Viewed by {viewers.length}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setShowViewers(false);
+                                                setIsPaused(false);
+                                            }}
+                                            className="text-xs text-white/60 hover:text-white"
+                                        >
+                                            Close
+                                        </button>
+                                    </div>
+                                    {viewers.length === 0 ? (
+                                        <p className="text-xs text-white/50 py-3 text-center">No views yet</p>
+                                    ) : (
+                                        <div className="space-y-2">
+                                            {viewers.map((v) => (
+                                                <div key={v.userId} className="flex items-center gap-3 py-1">
+                                                    <Avatar src={v.photoURL} className="w-8 h-8" />
+                                                    <div className="flex-1 min-w-0">
+                                                        <p className="text-sm font-medium truncate">{v.displayName || 'Friend'}</p>
+                                                        <p className="text-xs text-white/50">
+                                                            {v.viewedAt ? `${formatDistanceToNow(toSafeDate(v.viewedAt))} ago` : 'Recently'}
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    ) : (
                         <div className="absolute bottom-0 w-full z-40 p-4 bg-gradient-to-t from-black/80 to-transparent flex justify-center">
                             <form
                                 onSubmit={handleReply}

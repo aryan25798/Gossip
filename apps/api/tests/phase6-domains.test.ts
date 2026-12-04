@@ -500,10 +500,43 @@ describe('Phase 6 domains integration (statuses, notifications, users, media, ad
                 headers: { authorization: 'Bearer tok-alice' },
             });
             assert.equal(feedRes.statusCode, 200);
+            const bobStatusInAliceFeed = feedRes.json().data.statuses.find(
+                (s: { content: string }) => s.content === 'Bob active status'
+            );
+            assert.ok(bobStatusInAliceFeed);
+            assert.equal(bobStatusInAliceFeed.viewed_by, undefined);
+            assert.equal(bobStatusInAliceFeed.viewerHasViewed, false);
             const feedContents = feedRes.json().data.statuses.map((s: { content: string }) => s.content);
             assert.ok(feedContents.includes('Bob active status'));
             assert.ok(!feedContents.includes('Bob expired status'));
             assert.ok(!feedContents.includes('Stranger status'));
+
+            // Friend views Bob's status -> recorded once; non-friend blocked (403)
+            const strangerViewFail = await app.inject({
+                method: 'POST',
+                url: `/api/v1/statuses/${bobStatusInAliceFeed.id}/view`,
+                headers: { authorization: 'Bearer tok-stranger' },
+            });
+            assert.equal(strangerViewFail.statusCode, 403);
+
+            const aliceViewOk = await app.inject({
+                method: 'POST',
+                url: `/api/v1/statuses/${bobStatusInAliceFeed.id}/view`,
+                headers: { authorization: 'Bearer tok-alice' },
+            });
+            assert.equal(aliceViewOk.statusCode, 200);
+            assert.equal(aliceViewOk.json().data.recorded, true);
+
+            const bobOwnFeed = await app.inject({
+                method: 'GET',
+                url: '/api/v1/statuses',
+                headers: { authorization: 'Bearer tok-bob' },
+            });
+            const bobOwnStatus = bobOwnFeed.json().data.statuses.find(
+                (s: { id: string }) => s.id === bobStatusInAliceFeed.id
+            );
+            assert.equal(bobOwnStatus.viewed_by.length, 1);
+            assert.equal(bobOwnStatus.viewed_by[0].displayName, 'Alice');
 
             const createRes = await app.inject({
                 method: 'POST',

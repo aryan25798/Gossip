@@ -16,5 +16,6 @@ export async function statusRoutes(
 
     app.get('/', ctrl.listFeed);
     app.post('/', ctrl.create);
+    app.post('/:statusId/view', ctrl.recordView);
     app.delete('/:statusId', ctrl.remove);
 }

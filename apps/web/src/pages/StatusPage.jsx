@@ -7,17 +7,17 @@ import StatusViewer from "../components/status/StatusViewer";
 import StatusCreator from "../components/status/StatusCreator";
 import { formatDistanceToNow } from "date-fns";
 
-// Safe timestamp extractor — handles Firestore Timestamps, Dates, and raw numbers
+// Safe timestamp extractor — handles Firestore Timestamps, Dates, ISO strings, and raw numbers
 const safeDate = (ts) => {
     if (!ts) return new Date();
     if (typeof ts.toDate === 'function') return ts.toDate();
     if (ts instanceof Date) return ts;
-    if (typeof ts === 'number') return new Date(ts);
+    if (typeof ts === 'number' || typeof ts === 'string') return new Date(ts);
     return new Date();
 };
 
 const StatusPage = () => {
-    const { statuses, myStatus, viewedIds } = useStatus();
+    const { statuses, myStatus, viewedIds, refreshStatuses } = useStatus();
     const [viewingGroup, setViewingGroup] = useState(null);
     const [showCreator, setShowCreator] = useState(false);
     const [showMuted, setShowMuted] = useState(false);
@@ -58,9 +58,24 @@ const StatusPage = () => {
                     <div className="flex-1">
                         <h3 className="font-semibold text-foreground">My Status</h3>
                         <p className="text-sm text-muted-foreground">
-                            {myStatus ? formatDistanceToNow(safeDate(myStatus.statuses[0]?.timestamp)) : "Tap to add status update"}
+                            {myStatus
+                                ? `${myStatus.statuses.length} ${myStatus.statuses.length === 1 ? 'update' : 'updates'} · ${formatDistanceToNow(safeDate(myStatus.statuses[myStatus.statuses.length - 1]?.timestamp))} ago`
+                                : "Tap to add status update"}
                         </p>
                     </div>
+                    {myStatus && (
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setShowCreator(true);
+                            }}
+                            title="Add status update"
+                            className="p-2 rounded-full hover:bg-muted text-primary"
+                        >
+                            <IoAdd className="w-5 h-5" />
+                        </button>
+                    )}
                 </div>
 
                 <div className="px-4 py-2 text-sm font-bold text-muted-foreground uppercase bg-muted/20">
@@ -163,7 +178,13 @@ const StatusPage = () => {
 
             {/* Status Creator Modal */}
             {showCreator && (
-                <StatusCreator onClose={() => setShowCreator(false)} onSuccess={() => setShowCreator(false)} />
+                <StatusCreator
+                    onClose={() => setShowCreator(false)}
+                    onSuccess={async () => {
+                        await refreshStatuses();
+                        setShowCreator(false);
+                    }}
+                />
             )}
         </div>
     );
