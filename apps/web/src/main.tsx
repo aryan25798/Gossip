@@ -12,6 +12,14 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { ChatProvider } from './contexts/ChatContext';
 import { VoiceCallProvider } from './contexts/VoiceCallContext';
 
+window.addEventListener('vite:preloadError', () => {
+  const lastReload = Number(sessionStorage.getItem('gossip_chunk_reload_at') || '0');
+  if (Date.now() - lastReload > 10_000) {
+    sessionStorage.setItem('gossip_chunk_reload_at', String(Date.now()));
+    window.location.reload();
+  }
+});
+
 const rootElement = document.getElementById('root');
 
 if (rootElement) {

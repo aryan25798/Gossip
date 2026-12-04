@@ -14,10 +14,21 @@ class ErrorBoundary extends React.Component {
         // You can also log the error to an error reporting service
         console.error("Uncaught error:", error, errorInfo);
 
-        // AUTO-RECOVERY for lazy loading failures
-        if (error.name === 'ChunkLoadError' || error.message?.includes('Loading chunk')) {
-            console.warn("ChunkLoadError detected. Attempting auto-reload...");
-            window.location.reload();
+        // AUTO-RECOVERY for lazy loading / stale Vite chunk failures after deploys
+        const msg = error?.message || '';
+        const isChunkFailure =
+            error?.name === 'ChunkLoadError' ||
+            msg.includes('Loading chunk') ||
+            msg.includes('Failed to fetch dynamically imported module') ||
+            msg.includes('Importing a module script failed');
+
+        if (isChunkFailure) {
+            const lastReload = Number(sessionStorage.getItem('gossip_chunk_reload_at') || '0');
+            if (Date.now() - lastReload > 10_000) {
+                sessionStorage.setItem('gossip_chunk_reload_at', String(Date.now()));
+                console.warn('Stale asset chunk detected. Reloading latest deployment...');
+                window.location.reload();
+            }
         }
     }
 
