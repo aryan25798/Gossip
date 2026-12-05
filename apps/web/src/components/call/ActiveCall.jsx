@@ -270,9 +270,9 @@ export default function ActiveCall({
             <style>{`
                 .active-call-v9 {
                     position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-                    background: #000; z-index: 99999;
+                    background: #070b14; z-index: 99999;
                     display: flex; flex-direction: column;
-                    font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+                    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
                 }
                 
                 .click-layer-v9 {
@@ -285,24 +285,24 @@ export default function ActiveCall({
 
                 .call-header-v9 {
                     position: absolute; top: 0; left: 0; right: 0;
-                    padding: 40px 20px;
-                    background: linear-gradient(rgba(0,0,0,0.6), transparent);
+                    padding: 36px 20px;
+                    background: linear-gradient(rgba(7,11,20,0.72), transparent);
                     display: flex; justify-content: center; text-align: center;
                     z-index: 20; /* High Z-Index */
                 }
 
-                .header-info-v9 { display: flex; flex-direction: column; align-items: center; gap: 8px; color: white; pointer-events: auto; }
-                .secure-tag-v9 { font-size: 10px; color: rgba(255,255,255,0.6); display: flex; align-items: center; gap: 5px; }
-                .user-name-v9 { font-size: 24px; font-weight: 400; margin: 8px 0 2px; }
-                .call-status-label-v9 { font-size: 13px; color: #25d366; font-weight: 500; text-transform: uppercase; letter-spacing: 1px; }
-                .duration-v9 { font-size: 15px; color: rgba(255,255,255,0.8); }
+                .header-info-v9 { display: flex; flex-direction: column; align-items: center; gap: 6px; color: white; pointer-events: auto; }
+                .secure-tag-v9 { font-size: 10px; color: rgba(255,255,255,0.68); display: flex; align-items: center; gap: 5px; letter-spacing: 1px; font-weight: 600; }
+                .user-name-v9 { font-size: 24px; font-weight: 600; margin: 6px 0 2px; letter-spacing: -0.02em; }
+                .call-status-label-v9 { font-size: 12px; color: #34d399; font-weight: 600; text-transform: uppercase; letter-spacing: 1.2px; }
+                .duration-v9 { font-size: 14px; color: rgba(255,255,255,0.85); font-weight: 500; }
 
                 .local-video-pip-v9 {
                     position: absolute; top: 120px; right: 20px;
-                    width: 100px; height: 140px;
-                    background: #1c2327; border-radius: 12px;
-                    overflow: hidden; border: 1px solid rgba(255,255,255,0.1);
-                    box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+                    width: 104px; height: 148px;
+                    background: #0f172a; border-radius: 20px;
+                    overflow: hidden; border: 1.5px solid rgba(255,255,255,0.22);
+                    box-shadow: 0 16px 40px rgba(0,0,0,0.55);
                     z-index: 25; /* Highest Z-Index */
                     cursor: move;
                 }
@@ -310,36 +310,37 @@ export default function ActiveCall({
                 .video-off-ui-v9 { 
                     position: absolute; top: 0; left: 0; width: 100%; height: 100%;
                     display: flex; align-items: center; justify-content: center;
-                    background: #1c2327;
+                    background: #0f172a;
                 }
-                .video-off-ui-v9 img { width: 40px; height: 40px; border-radius: 50%; }
+                .video-off-ui-v9 img { width: 44px; height: 44px; border-radius: 16px; }
 
                 .call-controls-v9 {
-                    position: absolute; bottom: 40px; left: 0; right: 0;
+                    position: absolute; bottom: 32px; left: 0; right: 0;
                     display: flex; justify-content: center;
-                    padding: 0 20px;
+                    padding: 0 16px;
                     z-index: 20; /* High Z-Index */
                 }
 
                 .controls-bg-v9 {
-                    background: rgba(30, 36, 40, 0.95);
-                    backdrop-filter: blur(10px);
-                    padding: 15px 30px;
-                    border-radius: 40px;
-                    display: flex; gap: 30px; align-items: center;
-                    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+                    background: rgba(15, 23, 42, 0.78);
+                    border: 1px solid rgba(255, 255, 255, 0.16);
+                    backdrop-filter: blur(22px);
+                    padding: 12px 22px;
+                    border-radius: 28px;
+                    display: flex; gap: 16px; align-items: center;
+                    box-shadow: 0 16px 40px rgba(0,0,0,0.5);
                 }
 
                 .control-btn-v9 {
-                    width: 52px; height: 52px; border-radius: 50%; border: none;
-                    background: none; color: white;
+                    width: 48px; height: 48px; border-radius: 16px; border: none;
+                    background: rgba(255,255,255,0.08); color: white;
                     display: flex; align-items: center; justify-content: center;
-                    font-size: 20px; cursor: pointer; transition: all 0.2s;
+                    font-size: 19px; cursor: pointer; transition: all 0.2s;
                 }
-                .control-btn-v9:hover { background: rgba(255,255,255,0.1); }
-                .control-btn-v9.off-v9 { color: #8696a0; }
-                .control-btn-v9.end-v9 { background: #f15c6d; font-size: 22px; width: 60px; height: 60px; }
-                .control-btn-v9.end-v9:hover { background: #d94452; }
+                .control-btn-v9:hover { background: rgba(255,255,255,0.16); }
+                .control-btn-v9.off-v9 { color: #94a3b8; background: rgba(255,255,255,0.04); }
+                .control-btn-v9.end-v9 { background: linear-gradient(135deg, #f43f5e, #e11d48); font-size: 20px; width: 56px; height: 56px; border-radius: 20px; }
+                .control-btn-v9.end-v9:hover { filter: brightness(1.1); }
 
                 .spinner-v9 {
                     width: 40px; height: 40px; border: 3px solid rgba(255,255,255,0.2);

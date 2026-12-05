@@ -95,16 +95,19 @@ const ProfilePage = () => {
     };
 
     return (
-        <div className="flex flex-col h-full bg-surface-elevated overflow-y-auto custom-scrollbar">
+        <div className="flex flex-col h-full bg-surface/50 overflow-y-auto custom-scrollbar pb-24 md:pb-8">
             {/* Header */}
-            <div className="bg-surface px-4 py-5 flex items-center gap-6 border-b border-border sticky top-0 z-10">
-                <Link to="/" className="text-text-2 hover:text-text-1 transition-colors">
-                    <IoArrowBack className="w-6 h-6" />
+            <div className="glass px-4 md:px-6 py-4 flex items-center gap-4 border-b border-border/40 sticky top-0 z-10">
+                <Link to="/" className="md:hidden text-text-2 hover:text-text-1 p-2 rounded-xl hover:bg-surface-elevated transition-colors" aria-label="Back to chats">
+                    <IoArrowBack className="w-5 h-5" />
                 </Link>
-                <h1 className="text-lg font-semibold text-text-1">Profile & Settings</h1>
+                <div>
+                    <h1 className="text-lg md:text-xl font-bold text-text-1 leading-tight">Profile & Settings</h1>
+                    <p className="text-xs text-text-2">Account, notifications & privacy</p>
+                </div>
             </div>
 
-            <div className="max-w-xl mx-auto w-full p-6 flex flex-col gap-8">
+            <div className="max-w-2xl mx-auto w-full p-4 md:p-6 flex flex-col gap-6">
                 {/* Avatar Section */}
                 <div className="flex flex-col items-center justify-center gap-4">
                     <div className="relative group cursor-pointer" onClick={() => fileInputRef.current?.click()}>
@@ -137,7 +140,7 @@ const ProfilePage = () => {
                 </div>
 
                 {/* Form Fields */}
-                <div className="flex flex-col gap-6 bg-surface p-6 rounded-2xl border border-border shadow-sm">
+                <div className="flex flex-col gap-5 liquid-card p-5 md:p-6">
                     {/* Name */}
                     <div className="flex flex-col gap-2">
                         <label className="text-xs font-semibold text-primary uppercase tracking-wider">Your Name</label>
@@ -148,7 +151,7 @@ const ProfilePage = () => {
                             className="bg-surface-elevated border-border"
                         />
                         <p className="text-xs text-text-2">
-                            This is not your username or pin. This name will be visible to your NovaChat contacts.
+                            This is not your username or pin. This name will be visible to your Gossip contacts.
                         </p>
                     </div>
 
@@ -191,7 +194,7 @@ const ProfilePage = () => {
                 </div>
 
                 {/* Push & Browser Notifications Card */}
-                <div className="bg-surface p-6 rounded-2xl border border-border flex items-center justify-between gap-4">
+                <div className="liquid-card p-5 md:p-6 flex items-center justify-between gap-4">
                     <div className="flex flex-col gap-1">
                         <h2 className="text-sm font-bold text-text-1 uppercase tracking-wider">Push Notifications</h2>
                         <p className="text-xs text-text-2">
@@ -230,7 +233,7 @@ const ProfilePage = () => {
                 </div>
 
                 {/* Privacy & Location Consent Card */}
-                <div className="bg-surface p-6 rounded-2xl border border-border flex items-center justify-between gap-4">
+                <div className="liquid-card p-5 md:p-6 flex items-center justify-between gap-4">
                     <div className="flex flex-col gap-1">
                         <h2 className="text-sm font-bold text-text-1 uppercase tracking-wider">Privacy &amp; Location Sharing</h2>
                         <p className="text-xs text-text-2">
@@ -251,15 +254,15 @@ const ProfilePage = () => {
                 </div>
 
                 {/* System Audit Card */}
-                <div className="bg-surface p-6 rounded-2xl border border-border flex flex-col gap-4">
+                <div className="liquid-card p-5 md:p-6 flex flex-col gap-4">
                     <h2 className="text-sm font-bold text-text-1 uppercase tracking-wider">System & Storage Health</h2>
                     <SystemHealthAudit />
                 </div>
 
                 {/* Version info */}
                 <div className="text-center text-xs text-text-2 pb-6">
-                    <p>Nova Messaging v2.0 • Pure Supabase Stack</p>
-                    <p className="opacity-70 mt-1">End-to-End Encrypted Real-Time Communication</p>
+                    <p>Gossip v2.0 • Real-Time Communication</p>
+                    <p className="opacity-70 mt-1">HyperOS & ColorOS Inspired Liquid Design</p>
                 </div>
             </div>
         </div>

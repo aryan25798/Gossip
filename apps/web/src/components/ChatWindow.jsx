@@ -154,11 +154,18 @@ export default function ChatWindow({ chat, setChat }) {
         }
     }, [otherUid, otherUser.isGroup, getUserPresence]);
 
-    // Pre-cache media
+    // Pre-cache images only (stream videos directly so HTTP Range requests work cleanly on mobile)
     useEffect(() => {
         if (messages.length > 0) {
             const mediaUrls = messages
-                .map(m => m.mediaUrl || m.fileUrl || m.imageUrl || m.videoUrl)
+                .filter(m => {
+                    const t = m.type || m.mediaType || '';
+                    const ft = m.fileType || '';
+                    const fn = (m.fileName || '').toLowerCase();
+                    const isVideo = t === 'video' || ft.startsWith('video/') || /\.(mp4|webm|ogg|mov|avi|mkv)$/i.test(fn);
+                    return !isVideo;
+                })
+                .map(m => m.mediaUrl || m.fileUrl || m.imageUrl)
                 .filter(url => !!url);
             if (mediaUrls.length > 0) {
                 preCacheMedia(mediaUrls);
@@ -584,11 +591,11 @@ export default function ChatWindow({ chat, setChat }) {
                     onClick={() => !forwarding && setForwardTarget(null)}
                 >
                     <div
-                        className="w-full max-w-md rounded-2xl bg-surface-elevated border border-border/50 shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+                        className="w-full max-w-md rounded-3xl liquid-card overflow-hidden flex flex-col max-h-[75vh]"
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between bg-surface">
-                            <h3 className="font-semibold text-text-1 text-base">Forward message to</h3>
+                        <div className="px-5 py-3.5 border-b border-border/40 flex items-center justify-between glass">
+                            <h3 className="font-bold text-text-1 text-base">Forward message to</h3>
                             <Button
                                 variant="ghost"
                                 size="icon"

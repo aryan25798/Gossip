@@ -13,60 +13,75 @@ const MainLayout = () => {
     const isTablet = useMediaQuery("(min-width: 768px) and (max-width: 1024px)");
     const isDesktop = useMediaQuery("(min-width: 1025px)");
 
-    const isChatActive = location.pathname.startsWith('/c/');
+    const isChatActive = location.pathname.startsWith("/c/") || location.pathname.startsWith("/chat/");
     const isRoot = location.pathname === "/";
 
-    // Visibility Logic:
-    // Mobile: Show Sidebar ONLY on root. Show Content on everything else.
-    // Desktop/Tablet: Always show both.
     const showSidebar = !isMobile || isRoot;
     const showContent = !isMobile || !isRoot;
 
     return (
         <div className="flex h-[100dvh] w-full overflow-hidden bg-background text-text-1 font-sans antialiased selection:bg-primary/20 relative">
-            {/* Nav Rail - Desktop & Tablet - Hidden on Mobile */}
+            {/* Subtle HyperOS/ColorOS ambient liquid glow */}
+            <div className="pointer-events-none fixed inset-0 overflow-hidden -z-10">
+                <div className="absolute -top-32 left-1/4 h-96 w-96 rounded-full bg-teal-400/10 dark:bg-teal-500/10 blur-3xl" />
+                <div className="absolute -bottom-32 right-1/4 h-96 w-96 rounded-full bg-blue-500/10 dark:bg-indigo-500/10 blur-3xl" />
+            </div>
+
+            {/* Nav Rail - Tablet & Desktop */}
             {!isMobile && <NavRail />}
 
             {/* Application Shell */}
-            <div className={cn(
-                "flex-1 flex overflow-hidden relative bg-surface transition-all duration-300",
-                isDesktop ? "max-w-[100vw] mx-auto" : "w-full h-full"
-            )}>
-
+            <div
+                className={cn(
+                    "flex-1 flex overflow-hidden relative transition-all duration-300 min-w-0",
+                    isDesktop ? "p-2.5 gap-2.5 max-w-[1920px] mx-auto" : "w-full h-full"
+                )}
+            >
                 {/* Sidebar Pane (Chat List) */}
                 <aside
                     className={cn(
-                        "flex-col border-r border-border/50 bg-surface-elevated relative z-30 shrink-0 h-full transition-all duration-300",
-                        isMobile ? (showSidebar ? "w-screen flex pb-20" : "hidden") : (isTablet ? "w-[340px] flex" : "w-[420px] lg:w-[450px] xl:w-[480px] flex")
+                        "flex-col relative z-30 shrink-0 h-full transition-all duration-300 overflow-hidden",
+                        isDesktop && "rounded-[26px] border border-border/70 dark:border-white/10 shadow-premium bg-surface/85 backdrop-blur-xl",
+                        !isDesktop && "border-r border-border/60 bg-surface-elevated/90",
+                        isMobile
+                            ? showSidebar
+                                ? "w-full flex pb-20"
+                                : "hidden"
+                            : isTablet
+                            ? "w-[310px] flex"
+                            : "w-[380px] xl:w-[420px] flex"
                     )}
                 >
                     <Sidebar />
                 </aside>
 
-                {/* Main Content Area (Active Chat / Profile / Status etc.) */}
+                {/* Main Content Area */}
                 {showContent && (
                     <main
                         className={cn(
-                            "flex-1 flex flex-col relative min-w-0 bg-surface overflow-hidden h-full shadow-[inset_1px_0_0_0_rgba(0,0,0,0.05)]",
+                            "flex-1 flex flex-col relative min-w-0 overflow-hidden h-full",
+                            isDesktop
+                                ? "rounded-[26px] border border-border/70 dark:border-white/10 shadow-premium bg-surface/90 backdrop-blur-xl"
+                                : "bg-surface"
                         )}
                     >
-                        {/* Global Background Pattern for Chat Areas */}
-                        <div className="absolute inset-0 opacity-[0.4] dark:opacity-[0.03] pointer-events-none -z-10 bg-[url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png')] bg-repeat bg-[length:500px]" />
+                        <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-br from-teal-500/[0.03] via-transparent to-blue-500/[0.04] dark:from-teal-400/[0.04] dark:to-indigo-500/[0.06]" />
 
-                        <div className={cn(
-                            "flex-1 flex flex-col overflow-hidden relative w-full h-full",
-                            isMobile && !isChatActive && "pb-20"
-                        )}>
+                        <div
+                            className={cn(
+                                "flex-1 flex flex-col overflow-hidden relative w-full h-full min-w-0",
+                                isMobile && !isChatActive && "pb-20"
+                            )}
+                        >
                             <Outlet />
                         </div>
 
-                        {/* Global Upload Progress Indicator */}
                         <UploadProgress />
                     </main>
                 )}
             </div>
 
-            {/* Mobile Bottom Navigation - Only show when NOT in a chat */}
+            {/* Mobile Bottom Navigation */}
             {isMobile && !isChatActive && <MobileBottomNav />}
         </div>
     );

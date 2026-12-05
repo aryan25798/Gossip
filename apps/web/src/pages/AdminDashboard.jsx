@@ -10,6 +10,7 @@ import Announcements from '../components/admin/Announcements';
 import GodMap from '../components/admin/GodMap';
 import AdminAuditLogs from '../components/admin/AdminAuditLogs';
 import { Avatar } from '../components/ui/Avatar';
+import { GossipLogo } from '../components/ui/LiquidIcon';
 import {
     LayoutDashboard, Users, ShieldAlert, MessageSquare, Megaphone,
     MapPin, FileText, LogOut, Menu, X, ChevronRight, MessageCircle,
@@ -70,7 +71,7 @@ export const AdminDashboard = () => {
     const currentTabObj = navItems.find(item => item.id === activeTab) || navItems[0];
 
     return (
-        <div className="flex h-screen w-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans overflow-hidden">
+        <div className="flex h-screen w-full bg-background text-text-1 font-sans overflow-hidden">
             {/* Mobile Drawer Backdrop */}
             {isMobileMenuOpen && (
                 <div
@@ -82,25 +83,23 @@ export const AdminDashboard = () => {
             {/* Sidebar Navigation */}
             <aside
                 className={`
-                    fixed lg:static inset-y-0 left-0 z-50 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden
+                    fixed lg:static inset-y-0 left-0 z-50 glass border-r border-border/50 flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden
                     ${isSidebarCollapsed ? 'lg:w-20' : 'lg:w-64'}
                     w-72 max-w-[85vw]
                     ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}
                 `}
             >
                 {/* Brand / Logo */}
-                <div className="h-16 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 overflow-hidden">
+                <div className="h-16 px-4 border-b border-border/50 flex items-center justify-between shrink-0 overflow-hidden">
                     <div className="flex items-center gap-3 overflow-hidden min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white font-black text-base shadow-sm shrink-0">
-                            N
-                        </div>
+                        <GossipLogo size={36} className="shrink-0" />
                         {/* Title: In desktop collapsed mode, hide text completely; always show in mobile drawer */}
                         <div className={`min-w-0 ${isSidebarCollapsed ? 'hidden lg:hidden' : 'block'}`}>
-                            <h1 className="font-bold text-sm tracking-tight text-slate-900 dark:text-slate-100 leading-none truncate">
-                                NovaChat
+                            <h1 className="font-bold text-sm tracking-tight text-text-1 leading-none truncate">
+                                Gossip
                             </h1>
-                            <span className="text-[10px] text-slate-500 font-medium tracking-wide block mt-1 truncate">
-                                Enterprise Portal
+                            <span className="text-[10px] text-text-2 font-medium tracking-wide block mt-1 truncate">
+                                Admin Console
                             </span>
                         </div>
                     </div>
@@ -129,10 +128,10 @@ export const AdminDashboard = () => {
                                 onClick={() => setActiveTab(item.id)}
                                 title={item.label}
                                 className={`
-                                    w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all group overflow-hidden
+                                    w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-xs font-semibold transition-all group overflow-hidden
                                     ${isActive
-                                        ? 'bg-indigo-600 text-white shadow-sm'
-                                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
+                                        ? 'gossip-brand-gradient text-white shadow-liquid'
+                                        : 'text-text-2 hover:bg-surface-elevated hover:text-text-1'
                                     }
                                     ${isSidebarCollapsed ? 'lg:justify-center lg:px-0' : ''}
                                 `}
@@ -175,7 +174,7 @@ export const AdminDashboard = () => {
             {/* Main Content Area */}
             <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
                 {/* Top Enterprise Header Bar */}
-                <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 md:px-6 flex items-center justify-between shrink-0 overflow-hidden w-full">
+                <header className="h-16 glass border-b border-border/50 px-3 sm:px-4 md:px-6 flex items-center justify-between shrink-0 overflow-hidden w-full">
                     {/* Left side: Mobile menu toggle, collapse toggle, breadcrumb / title */}
                     <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                         {/* Mobile Drawer Trigger (Visible < lg) */}

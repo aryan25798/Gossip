@@ -126,26 +126,26 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[100] flex bg-[#111b21]"
+                className="fixed inset-0 z-[100] flex bg-[#070b14]"
             >
                 {/* DESKTOP SIDEBAR (Hidden on mobile) */}
-                <div className="hidden md:flex w-[350px] bg-background border-r border-border flex-col overflow-y-auto">
-                    <div className="p-4 border-b border-border">
+                <div className="hidden md:flex w-[340px] glass border-r border-border/40 flex-col overflow-y-auto">
+                    <div className="p-4 border-b border-border/40">
                         <div className="flex items-center gap-3">
-                            <span className="text-xl font-bold text-foreground">Status</span>
+                            <span className="text-xl font-bold text-text-1">Status</span>
                         </div>
                     </div>
-                    <div className="flex-1 overflow-y-auto">
+                    <div className="flex-1 overflow-y-auto p-2 space-y-1">
                         {allStatuses.map((group) => (
                             <div
                                 key={group.user.uid}
-                                className={`flex items-center gap-3 p-3 cursor-pointer hover:bg-muted/50 transition-colors ${currentGroup.user.uid === group.user.uid ? 'bg-muted' : ''}`}
+                                className={`flex items-center gap-3 p-3 rounded-2xl cursor-pointer transition-colors ${currentGroup.user.uid === group.user.uid ? 'bg-primary/15 border border-primary/25' : 'hover:bg-surface-elevated/60'}`}
                                 onClick={() => handleSelectGroup(group)}
                             >
-                                <Avatar src={group.user.photoURL} className={`w-12 h-12 border-2 ${currentGroup.user.uid === group.user.uid ? 'border-whatsapp-teal' : 'border-transparent'}`} />
+                                <Avatar src={group.user.photoURL} className={`w-12 h-12 ring-2 ${currentGroup.user.uid === group.user.uid ? 'ring-primary' : 'ring-transparent'}`} />
                                 <div className="flex-1 min-w-0">
-                                    <h3 className="font-semibold text-foreground truncate">{group.user.displayName}</h3>
-                                    <p className="text-xs text-muted-foreground">
+                                    <h3 className="font-semibold text-text-1 truncate">{group.user.displayName}</h3>
+                                    <p className="text-xs text-text-2">
                                         {formatDistanceToNow(toSafeDate(group.statuses[group.statuses.length - 1].timestamp))}
                                     </p>
                                 </div>
@@ -202,9 +202,9 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                 <FaEllipsisV />
                             </button>
                             {showMenu && (
-                                <div className="absolute right-0 top-10 bg-[#233138] text-[#d1d7db] py-2 rounded shadow-xl w-44 z-50">
+                                <div className="absolute right-0 top-10 glass text-text-1 py-2 rounded-2xl shadow-liquid-lg w-44 z-50">
                                     <button
-                                        className="w-full text-left px-4 py-2 hover:bg-[#111b21] flex items-center gap-2"
+                                        className="w-full text-left px-4 py-2 hover:bg-surface-elevated flex items-center gap-2 text-sm"
                                         onClick={() => { setMuted(!muted); setShowMenu(false); }}
                                     >
                                         {muted ? <IoVolumeHigh /> : <IoVolumeMute />}

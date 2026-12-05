@@ -215,7 +215,7 @@ const ContactsPage = () => {
 
                             {/* NEW: Show About/Bio */}
                             <p className="text-sm text-text-2/80 truncate mt-0.5">
-                                {contact.about || contact.bio || "Hey there! I am using NovaChat."}
+                                {contact.about || contact.bio || "Hey there! I am using Gossip."}
                             </p>
                         </div>
                     </Link>
@@ -264,35 +264,32 @@ const ContactsPage = () => {
     const displayData = getDisplayData();
 
     return (
-        <div className="flex flex-col h-full bg-surface relative shadow-sm max-w-full overflow-hidden">
+        <div className="flex flex-col h-full bg-surface/50 relative max-w-full overflow-hidden pb-20 md:pb-0">
             {/* Header */}
-            <div className="bg-primary h-[85px] flex items-center px-6 gap-5 text-white shadow-lg shrink-0 z-20">
-                <Link to="/" className="text-xl hover:bg-white/10 p-2 rounded-full transition-colors">
+            <div className="glass px-4 md:px-6 py-3.5 flex items-center gap-4 border-b border-border/40 shrink-0 z-20">
+                <Link to="/" className="md:hidden text-text-1 hover:bg-surface-elevated p-2 rounded-xl transition-colors" aria-label="Back to chats">
                     <IoArrowBack />
                 </Link>
                 <div className="flex flex-col">
-                    <h1 className="text-lg font-bold leading-tight">
+                    <h1 className="text-lg md:text-xl font-bold text-text-1 leading-tight">
                         {view === 'friends' ? 'My Friends' : view === 'discover' ? 'Discover People' : 'Friend Requests'}
                     </h1>
-                    <p className="text-xs text-white/80">
+                    <p className="text-xs text-text-2">
                         {searchTerm ? `${searchResults.length} results` : view === 'friends' ? `${friendUsers.length} contacts` : view === 'discover' ? 'Global Directory' : `${incomingRequests.length} pending`}
                     </p>
                 </div>
             </div>
 
             {/* View Switcher Tabs */}
-            <div className="flex bg-surface-elevated px-4 pt-0 shadow-sm z-10 shrink-0 border-b border-border/50">
-                <button className={`flex-1 py-4 text-xs font-bold uppercase transition-all relative flex items-center justify-center gap-2 ${view === 'friends' ? 'text-primary' : 'text-text-2'}`} onClick={() => setView('friends')}>
-                    <IoPeopleOutline className="text-lg" /> Friends
-                    {view === 'friends' && <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-t-full" />}
+            <div className="flex glass px-3 md:px-6 py-2 gap-2 z-10 shrink-0 border-b border-border/40">
+                <button className={`flex-1 py-2.5 rounded-2xl text-xs font-bold uppercase transition-all flex items-center justify-center gap-2 ${view === 'friends' ? 'gossip-brand-gradient text-white shadow-liquid' : 'text-text-2 hover:bg-surface-elevated/70'}`} onClick={() => setView('friends')}>
+                    <IoPeopleOutline className="text-base" /> Friends
                 </button>
-                <button className={`flex-1 py-4 text-xs font-bold uppercase transition-all relative flex items-center justify-center gap-2 ${view === 'discover' ? 'text-primary' : 'text-text-2'}`} onClick={() => setView('discover')}>
-                    <IoPlanetOutline className="text-lg" /> Discover
-                    {view === 'discover' && <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-t-full" />}
+                <button className={`flex-1 py-2.5 rounded-2xl text-xs font-bold uppercase transition-all flex items-center justify-center gap-2 ${view === 'discover' ? 'gossip-brand-gradient text-white shadow-liquid' : 'text-text-2 hover:bg-surface-elevated/70'}`} onClick={() => setView('discover')}>
+                    <IoPlanetOutline className="text-base" /> Discover
                 </button>
-                <button className={`flex-1 py-4 text-xs font-bold uppercase transition-all relative flex items-center justify-center gap-2 ${view === 'requests' ? 'text-primary' : 'text-text-2'}`} onClick={() => setView('requests')}>
-                    Requests {incomingRequests.length > 0 && <span className="bg-red-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold ml-1">{incomingRequests.length}</span>}
-                    {view === 'requests' && <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary rounded-t-full" />}
+                <button className={`flex-1 py-2.5 rounded-2xl text-xs font-bold uppercase transition-all flex items-center justify-center gap-2 ${view === 'requests' ? 'gossip-brand-gradient text-white shadow-liquid' : 'text-text-2 hover:bg-surface-elevated/70'}`} onClick={() => setView('requests')}>
+                    Requests {incomingRequests.length > 0 && <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold ml-1">{incomingRequests.length}</span>}
                 </button>
             </div>
 

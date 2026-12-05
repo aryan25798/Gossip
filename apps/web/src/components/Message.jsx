@@ -133,16 +133,16 @@ const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onRep
 
                 <div
                     className={cn(
-                        "relative max-w-[85%] md:max-w-[70%] min-w-[80px] group cursor-pointer lg:cursor-default transition-all duration-200 shadow-[0_1px_0.5px_rgba(0,0,0,0.13)]",
+                        "relative max-w-[85%] md:max-w-[70%] min-w-[84px] group cursor-pointer lg:cursor-default transition-all duration-200",
                         isOwn
-                            ? "bg-[#d9fdd3] dark:bg-[#005c4b] text-black dark:text-[#e9edef]" // WhatsApp Sent Bubble
-                            : "bg-white dark:bg-[#202c33] text-black dark:text-[#e9edef]", // WhatsApp Received Bubble
-                        // Asymmetric radius
+                            ? "gossip-brand-gradient text-white shadow-liquid"
+                            : "bg-surface-elevated/95 dark:bg-surface-elevated/90 border border-border/50 text-text-1 shadow-sm",
+                        // Asymmetric HyperOS liquid radius
                         isOwn
-                            ? (showTail ? "rounded-l-lg rounded-tr-lg rounded-br-none" : "rounded-lg")
-                            : (showTail ? "rounded-r-lg rounded-tl-lg rounded-bl-none" : "rounded-lg"),
-                        "px-2 py-0.5",
-                        "text-[14.2px] leading-[19px]"
+                            ? (showTail ? "rounded-[20px] rounded-br-[6px]" : "rounded-[20px]")
+                            : (showTail ? "rounded-[20px] rounded-bl-[6px]" : "rounded-[20px]"),
+                        "px-3 py-1.5",
+                        "text-[14.2px] leading-[19.5px]"
                     )}
                     onClick={() => setShowMenu(!showMenu)}
                 >
@@ -292,15 +292,15 @@ const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onRep
                                 <span className="text-[10px] italic opacity-60 mr-1">edited</span>
                             )}
                             <span className={cn(
-                                "text-[11px] font-normal min-w-fit opacity-60",
-                                isOwn ? "text-black dark:text-white" : "text-black dark:text-white"
+                                "text-[10.5px] font-medium min-w-fit",
+                                isOwn ? "text-white/80" : "text-text-2"
                             )}>
                                 {formatTime(message.timestamp)}
                             </span>
                             {isOwn && (
                                 <span className={cn(
-                                    "text-[15px] transition-colors duration-300 -mt-0.5",
-                                    isRead ? "text-[#53bdeb]" : "text-black/30 dark:text-white/30"
+                                    "text-[14px] transition-colors duration-300 -mt-0.5",
+                                    isRead ? "text-sky-200" : "text-white/60"
                                 )}>
                                     {effectiveStatus === 'pending' ? <FaClock className="text-[10px]" /> : (isRead ? <FaCheckDouble /> : (isDelivered ? <FaCheckDouble /> : <FaCheck />))}
                                 </span>

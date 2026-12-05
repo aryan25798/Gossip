@@ -35,29 +35,41 @@ const StatusPage = () => {
     });
 
     return (
-        <div className="flex flex-col h-full bg-background md:max-w-md md:mx-auto md:border-x md:border-border relative">
+        <div className="flex flex-col h-full bg-surface/50 relative max-w-full overflow-hidden pb-20 md:pb-0">
             {/* Header */}
-            <div className="flex items-center gap-4 p-4 bg-muted/30 border-b border-border">
-                <Link to="/" className="text-primary hover:bg-muted p-2 rounded-full">
-                    <IoArrowBack className="w-6 h-6" />
-                </Link>
-                <h1 className="text-xl font-semibold">Status</h1>
+            <div className="flex items-center justify-between px-4 md:px-6 py-3.5 glass border-b border-border/40 shrink-0 z-20">
+                <div className="flex items-center gap-3">
+                    <Link to="/" className="md:hidden text-text-1 hover:bg-surface-elevated p-2 rounded-xl transition-colors" aria-label="Back to chats">
+                        <IoArrowBack className="w-5 h-5" />
+                    </Link>
+                    <div>
+                        <h1 className="text-lg md:text-xl font-bold text-text-1 leading-tight">Status</h1>
+                        <p className="text-xs text-text-2">Friends-only 24h updates</p>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    onClick={() => setShowCreator(true)}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl gossip-brand-gradient text-white text-xs font-semibold shadow-liquid hover:brightness-110 transition-all"
+                >
+                    <IoAdd className="w-4 h-4" /> New Status
+                </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto custom-scrollbar pb-20">
+            <div className="flex-1 overflow-y-auto custom-scrollbar pb-24 max-w-4xl w-full mx-auto px-2 sm:px-4 pt-3 space-y-3">
                 {/* My Status */}
-                <div className="p-4 flex items-center gap-4 cursor-pointer hover:bg-muted transition-colors" onClick={() => myStatus ? setViewingGroup(myStatus) : setShowCreator(true)}>
+                <div className="liquid-card p-3.5 md:p-4 flex items-center gap-4 cursor-pointer hover:border-primary/30 transition-all" onClick={() => myStatus ? setViewingGroup(myStatus) : setShowCreator(true)}>
                     <div className="relative">
-                        <Avatar src={myStatus?.user?.photoURL} size="lg" className={myStatus ? "border-2 border-whatsapp-teal p-[2px]" : ""} />
+                        <Avatar src={myStatus?.user?.photoURL} size="lg" className={myStatus ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : ""} />
                         {!myStatus && (
-                            <div className="absolute bottom-0 right-0 bg-whatsapp-teal text-white rounded-full p-1 border-2 border-background">
+                            <div className="absolute -bottom-0.5 -right-0.5 gossip-brand-gradient text-white rounded-full p-1 border-2 border-surface shadow-sm">
                                 <IoAdd className="w-3 h-3" />
                             </div>
                         )}
                     </div>
-                    <div className="flex-1">
-                        <h3 className="font-semibold text-foreground">My Status</h3>
-                        <p className="text-sm text-muted-foreground">
+                    <div className="flex-1 min-w-0">
+                        <h3 className="font-semibold text-text-1">My Status</h3>
+                        <p className="text-xs md:text-sm text-text-2 truncate">
                             {myStatus
                                 ? `${myStatus.statuses.length} ${myStatus.statuses.length === 1 ? 'update' : 'updates'} · ${formatDistanceToNow(safeDate(myStatus.statuses[myStatus.statuses.length - 1]?.timestamp))} ago`
                                 : "Tap to add status update"}
@@ -71,41 +83,42 @@ const StatusPage = () => {
                                 setShowCreator(true);
                             }}
                             title="Add status update"
-                            className="p-2 rounded-full hover:bg-muted text-primary"
+                            className="p-2.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary transition-colors"
                         >
                             <IoAdd className="w-5 h-5" />
                         </button>
                     )}
                 </div>
 
-                <div className="px-4 py-2 text-sm font-bold text-muted-foreground uppercase bg-muted/20">
+                <div className="px-2 pt-2 text-[11px] font-bold text-text-2 uppercase tracking-wider">
                     Recent updates
                 </div>
 
                 {/* Recent Updates */}
                 {recentUpdates.length === 0 ? (
-                    <div className="p-4 text-center text-muted-foreground text-sm italic opacity-60">
+                    <div className="liquid-card p-6 text-center text-text-2 text-sm italic">
                         No new updates
                     </div>
                 ) : (
-                    recentUpdates.map((group) => (
-                        <div
-                            key={group.user.uid}
-                            className="p-4 flex items-center gap-4 cursor-pointer hover:bg-muted transition-colors"
-                            onClick={() => setViewingGroup(group)}
-                        >
-                            <div className="relative">
-                                {/* Ring indicating unread status - Green */}
-                                <Avatar src={group.user.photoURL} size="lg" className="border-2 border-whatsapp-teal p-[2px]" />
+                    <div className="liquid-card divide-y divide-border/30 overflow-hidden">
+                        {recentUpdates.map((group) => (
+                            <div
+                                key={group.user.uid}
+                                className="p-3.5 md:p-4 flex items-center gap-4 cursor-pointer hover:bg-surface-elevated/70 transition-colors"
+                                onClick={() => setViewingGroup(group)}
+                            >
+                                <div className="relative">
+                                    <Avatar src={group.user.photoURL} size="lg" className="ring-2 ring-primary ring-offset-2 ring-offset-surface" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                    <h3 className="font-semibold text-text-1 truncate">{group.user.displayName}</h3>
+                                    <p className="text-xs md:text-sm text-text-2">
+                                        {formatDistanceToNow(safeDate(group.statuses[group.statuses.length - 1]?.timestamp))}
+                                    </p>
+                                </div>
                             </div>
-                            <div className="flex-1">
-                                <h3 className="font-semibold text-foreground">{group.user.displayName}</h3>
-                                <p className="text-sm text-muted-foreground">
-                                    {formatDistanceToNow(safeDate(group.statuses[group.statuses.length - 1]?.timestamp))}
-                                </p>
-                            </div>
-                        </div>
-                    ))
+                        ))}
+                    </div>
                 )}
 
                 {/* Viewed Updates (Accordion) */}
@@ -158,11 +171,11 @@ const StatusPage = () => {
             </div>
 
             {/* Floating Action Buttons */}
-            <div className="absolute bottom-6 right-6 flex flex-col gap-4">
-                <button className="bg-muted text-gray-600 dark:text-gray-300 p-3 rounded-full shadow-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors" onClick={() => setShowCreator(true)}>
+            <div className="fixed sm:absolute bottom-24 sm:bottom-6 right-5 sm:right-6 flex flex-col gap-3 z-30">
+                <button className="glass text-text-1 p-3 rounded-2xl shadow-liquid hover:scale-105 active:scale-95 transition-all" onClick={() => setShowCreator(true)} aria-label="Text status">
                     <IoPencil className="w-5 h-5" />
                 </button>
-                <button className="bg-whatsapp-teal text-white p-4 rounded-full shadow-lg hover:bg-whatsapp-dark transition-colors" onClick={() => setShowCreator(true)}>
+                <button className="gossip-brand-gradient text-white p-4 rounded-[20px] shadow-liquid-lg hover:brightness-110 active:scale-95 transition-all" onClick={() => setShowCreator(true)} aria-label="Media status">
                     <IoCamera className="w-6 h-6" />
                 </button>
             </div>

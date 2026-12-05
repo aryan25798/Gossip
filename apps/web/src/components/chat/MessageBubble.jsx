@@ -51,42 +51,6 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
     // Consolidated URL getter
     const mediaUrl = message.imageUrl || message.fileUrl || message.videoUrl || message.audioUrl || message.url || message.mediaUrl;
 
-    // Resolve cached URL
-    // CRITICAL: Use synchronous cache check to prevent the "1-tick flash" during re-renders
-    const [resolvedUrl, setResolvedUrl] = React.useState(() => getSyncCachedMedia(mediaUrl) || mediaUrl);
-    const lastUrlRef = React.useRef(mediaUrl);
-
-    React.useEffect(() => {
-        if (!mediaUrl) return;
-        setImgError(false);
-
-        // Update local state immediately if URL changed (synchronous sync)
-        if (lastUrlRef.current !== mediaUrl) {
-            setResolvedUrl(mediaUrl);
-            lastUrlRef.current = mediaUrl;
-        }
-
-        let isMounted = true;
-        const resolve = async () => {
-            try {
-                // If we already resolved a blob URL for this media, don't re-fetch
-                if (lastUrlRef.current?.startsWith('blob:')) return;
-
-                const cached = await getCachedMedia(mediaUrl);
-                if (cached && isMounted) {
-                    setResolvedUrl(cached);
-                    lastUrlRef.current = cached;
-                    return;
-                }
-            } catch (e) {
-                console.warn("Cache check failed", e);
-            }
-        };
-
-        resolve();
-        return () => { isMounted = false; };
-    }, [mediaUrl]);
-
     // 🧠 SMART TYPE DETECTION (Memoized)
     const displayType = React.useMemo(() => {
         if (message.type === 'text') return 'text';
@@ -103,6 +67,44 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
         if (message.type === 'file' || mediaUrl) return 'file';
         return 'text';
     }, [message, mediaUrl]);
+
+    // Resolve cached URL (skip IndexedDB blob replacement for videos so mobile Range streaming stays intact without flicker)
+    const [resolvedUrl, setResolvedUrl] = React.useState(() => {
+        if (displayType === 'video') return mediaUrl;
+        return getSyncCachedMedia(mediaUrl) || mediaUrl;
+    });
+    const lastUrlRef = React.useRef(mediaUrl);
+
+    React.useEffect(() => {
+        if (!mediaUrl) return;
+        setImgError(false);
+
+        if (lastUrlRef.current !== mediaUrl) {
+            setResolvedUrl(mediaUrl);
+            lastUrlRef.current = mediaUrl;
+        }
+
+        if (displayType === 'video') return;
+
+        let isMounted = true;
+        const resolve = async () => {
+            try {
+                if (lastUrlRef.current?.startsWith('blob:')) return;
+
+                const cached = await getCachedMedia(mediaUrl);
+                if (cached && isMounted) {
+                    setResolvedUrl(cached);
+                    lastUrlRef.current = cached;
+                    return;
+                }
+            } catch (e) {
+                console.warn("Cache check failed", e);
+            }
+        };
+
+        resolve();
+        return () => { isMounted = false; };
+    }, [mediaUrl, displayType]);
 
     const hasMedia = displayType === 'image' || displayType === 'video';
     const isPending = message.status === 'pending' || message.isOptimistic;
@@ -171,13 +173,13 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
             {/* VIDEO */}
             {displayType === 'video' && resolvedUrl && (
                 <div
-                    className="relative rounded-lg overflow-hidden mb-1 bg-black/5 dark:bg-black/20 cursor-pointer group"
+                    className="relative rounded-xl overflow-hidden mb-1 bg-black"
                     style={{
                         aspectRatio: (message.width && message.height) ? `${message.width} / ${message.height}` : '4 / 3',
                         width: '100%',
                         maxHeight: '350px'
                     }}
-                    onClick={handleMediaClick}
+                    onClick={(e) => e.stopPropagation()}
                 >
                     {isPending && (
                         <ProgressCircle
@@ -190,19 +192,14 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
                     <VideoPlayer
                         src={resolvedUrl}
                         className={cn(
-                            "w-full h-full transition-all",
+                            "w-full h-full",
                             isPending ? "blur-[2px] opacity-70 pointer-events-none" : ""
                         )}
                         fileName={message.fileName}
+                        onExpand={() => {
+                            if (!isPending && onMediaClick) onMediaClick(message);
+                        }}
                     />
-                    {/* Play Overlay */}
-                    {!isPending && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/10 group-hover:bg-black/20 transition-colors">
-                            <div className="w-12 h-12 bg-black/50 rounded-full flex items-center justify-center text-white backdrop-blur-sm border border-white/30 group-hover:scale-110 transition-transform">
-                                <FaPlay className="ml-1" />
-                            </div>
-                        </div>
-                    )}
                 </div>
             )}
 
@@ -221,10 +218,10 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
                         <FaFileAlt size={20} />
                     </div>
                     <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate text-gray-800 dark:text-gray-100">
+                        <p className={cn("text-sm font-medium truncate", _isOwn ? "text-white" : "text-text-1")}>
                             {message.fileName || "Document"}
                         </p>
-                        <p className="text-[10px] text-gray-500 uppercase font-bold tracking-wider">
+                        <p className={cn("text-[10px] uppercase font-bold tracking-wider", _isOwn ? "text-white/75" : "text-text-2")}>
                             {message.fileType?.split('/')[1] || 'FILE'} • {message.fileSize ? `${(message.fileSize / 1024).toFixed(0)} KB` : ''}
                         </p>
                     </div>
@@ -234,7 +231,8 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
             {/* TEXT CAPTION / CONTENT */}
             {message.text && !shouldHideText(message.text) && (
                 <p className={cn(
-                    "text-gray-900 dark:text-[#e9edef] leading-[19px] break-words whitespace-pre-wrap px-1 pt-0.5",
+                    "leading-[19.5px] break-words whitespace-pre-wrap px-1 pt-0.5",
+                    _isOwn ? "text-white" : "text-text-1",
                     hasMedia ? "mt-1" : ""
                 )}>
                     {message.text}

@@ -121,14 +121,16 @@ export default function IncomingCall({ callState, onAnswer, onReject }) {
                 .action-pair-v7 { display: flex; flex-direction: column; align-items: center; gap: 12px; font-size: 13px; color: #8696a0; }
 
                 .big-btn-v7 {
-                    width: 68px; height: 68px; border-radius: 50%; border: none;
+                    width: 68px; height: 68px; border-radius: 24px; border: none;
                     display: flex; align-items: center; justify-content: center;
                     font-size: 24px; color: white; cursor: pointer;
-                    box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+                    box-shadow: 0 10px 28px rgba(0,0,0,0.45);
+                    transition: transform 0.2s ease, filter 0.2s ease;
                 }
+                .big-btn-v7:hover { filter: brightness(1.08); }
 
-                .decline-v7 { background: #f15c6d; }
-                .accept-v7 { background: #1fa855; }
+                .decline-v7 { background: linear-gradient(135deg, #f43f5e, #e11d48); }
+                .accept-v7 { background: linear-gradient(135deg, #10b981, #059669); }
             `}</style>
         </motion.div>
     );

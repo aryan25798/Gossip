@@ -171,8 +171,8 @@ const ChatList = React.memo(({ searchTerm }) => {
                         if (item.type === 'header') {
                             return (
                                 <div className={cn(
-                                    "p-2 text-xs font-semibold uppercase sticky top-0 bg-surface z-20",
-                                    item.label === 'Chats' ? "text-muted-foreground" : "text-whatsapp-teal"
+                                    "px-4 py-2 text-[11px] font-bold tracking-wider uppercase sticky top-0 glass z-20",
+                                    item.label === 'Chats' ? "text-text-2" : "text-primary"
                                 )}>
                                     {item.label}
                                 </div>
@@ -186,20 +186,20 @@ const ChatList = React.memo(({ searchTerm }) => {
 
                         // Case 2: User Search Result (Search mode)
                         return (
-                            <div className="relative group border-b border-border/10 last:border-0 bg-surface hover:bg-surface-elevated transition-all duration-200">
+                            <div className="relative group mx-2 my-1 rounded-2xl border border-transparent hover:border-border/50 bg-transparent hover:bg-surface-elevated/70 transition-all duration-200">
                                 <Link
                                     to={`/c/${item.id}`}
                                     onClick={(e) => handleOpenDirectChat(e, item.id)}
                                     key={item.id}
-                                    className="flex items-center gap-4 p-4 flex-1 min-w-0 cursor-pointer"
+                                    className="flex items-center gap-3.5 p-3 flex-1 min-w-0 cursor-pointer"
                                 >
                                     <Avatar src={item.photoURL} alt={item.displayName} size="lg" />
                                     <div className="flex-1 min-w-0">
-                                        <h3 className="font-bold text-text-1 truncate">{item.displayName || "Unknown User"}</h3>
-                                        <p className="text-sm text-text-2 truncate">{item.email || "Click to start chatting"}</p>
+                                        <h3 className="font-semibold text-text-1 truncate">{item.displayName || "Unknown User"}</h3>
+                                        <p className="text-xs text-text-2 truncate">{item.email || "Click to start chatting"}</p>
                                     </div>
                                 </Link>
-                                <div className="absolute right-4 top-1/2 -translate-y-1/2 z-30">
+                                <div className="absolute right-3 top-1/2 -translate-y-1/2 z-30">
                                     <SearchAction userId={item.id} />
                                 </div>
                             </div>

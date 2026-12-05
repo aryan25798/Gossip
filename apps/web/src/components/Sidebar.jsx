@@ -1,11 +1,10 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import ChatList from "./ChatList";
-import { Avatar } from "./ui/Avatar";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
-import { FiMoreVertical, FiSearch, FiLoader } from "react-icons/fi";
-import { BiCommentDetail } from "react-icons/bi";
+import { GossipLogo } from "./ui/LiquidIcon";
+import { Sparkles, Sun, Moon, MoreVertical, Search, MessageSquarePlus, Disc, Users, Settings, LogOut } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import CreateGroupModal from "./CreateGroupModal";
@@ -34,110 +33,137 @@ const Sidebar = React.memo(() => {
     };
 
     return (
-        <div className="flex flex-col h-full bg-surface-elevated border-r border-border/50 relative shadow-premium transition-all duration-300">
-            {/* Header */}
-            {/* Header - Hidden on Mobile because of BottomNav */}
-            <div className="hidden md:flex h-[75px] px-6 py-4 items-center justify-between glass border-b border-border/50 z-20 shrink-0">
-                <h1 className="text-3xl font-extrabold text-foreground tracking-tight py-2">Chats</h1>
-                <div className="flex gap-1.5 text-muted-foreground relative shrink-0">
+        <div className="flex flex-col h-full bg-transparent relative transition-all duration-300">
+            {/* Desktop & Tablet Header */}
+            <div className="hidden md:flex h-[72px] px-5 items-center justify-between border-b border-border/50 dark:border-white/10 z-20 shrink-0">
+                <div className="flex items-center gap-2.5">
+                    <h1 className="text-2xl font-extrabold text-foreground tracking-tight">Chats</h1>
+                </div>
+                <div className="flex items-center gap-1 text-text-2 relative shrink-0">
                     <Link to="/status">
-                        <Button variant="ghost" size="icon" className="rounded-full" title="Status">
-                            <FiLoader className="w-5 h-5" />
+                        <Button variant="ghost" size="icon" className="rounded-xl" title="Status" aria-label="Status">
+                            <Disc className="w-[18px] h-[18px]" />
                         </Button>
                     </Link>
                     <Link to="/contacts">
-                        <Button variant="ghost" size="icon" className="rounded-full" title="New Chat">
-                            <BiCommentDetail className="w-5 h-5" />
+                        <Button variant="ghost" size="icon" className="rounded-xl" title="New Chat" aria-label="New Chat">
+                            <MessageSquarePlus className="w-[18px] h-[18px]" />
                         </Button>
                     </Link>
-                    <Button variant="ghost" size="icon" className="rounded-full" title="Ask AI" onClick={handleOpenAiAssistant}>
-                        <span className="text-lg">✨</span>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="rounded-xl text-primary hover:text-primary"
+                        title="Ask Gossip AI"
+                        aria-label="Ask Gossip AI"
+                        onClick={handleOpenAiAssistant}
+                    >
+                        <Sparkles className="w-[18px] h-[18px]" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="rounded-full" title="Toggle Theme" onClick={toggleTheme}>
-                        <span className="text-lg">{theme === 'dark' ? '☀️' : '🌙'}</span>
-                    </Button>
-                    <div className="relative">
-                        <Button
-                            variant="ghost"
-                            size="icon"
-                            className={cn("rounded-full", showMenu ? 'bg-surface' : '')}
-                            title="Menu"
-                            onClick={() => setShowMenu(!showMenu)}
-                        >
-                            <FiMoreVertical className="w-5 h-5" />
-                        </Button>
-                    </div>
-                </div>
-            </div>
-
-            {/* Mobile Header (Title) */}
-            <div className="md:hidden h-14 px-4 flex items-center justify-between glass border-b border-border/50 shrink-0">
-                <h1 className="text-xl font-bold text-primary">Nova</h1>
-                <div className="flex gap-2 relative">
-                    <Button variant="ghost" size="icon" className="rounded-full" title="Ask AI" onClick={handleOpenAiAssistant}>
-                        <span className="text-lg">✨</span>
-                    </Button>
-                    <Link to="/contacts">
-                        <Button variant="ghost" size="icon" className="rounded-full">
-                            <BiCommentDetail className="w-5 h-5" />
-                        </Button>
-                    </Link>
-                    <Button variant="ghost" size="icon" className="rounded-full" onClick={() => setShowMenu(!showMenu)}>
-                        <FiMoreVertical className="w-5 h-5" />
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className={cn("rounded-xl", showMenu && "bg-surface-elevated text-text-1")}
+                        title="Menu"
+                        aria-label="Menu"
+                        onClick={() => setShowMenu(!showMenu)}
+                    >
+                        <MoreVertical className="w-[18px] h-[18px]" />
                     </Button>
                 </div>
             </div>
 
-            {/* Sidebar Dropdown Menu (Shared for Mobile and Desktop) */}
+            {/* Mobile Header */}
+            <div className="md:hidden h-16 px-4 flex items-center justify-between border-b border-border/50 dark:border-white/10 glass shrink-0">
+                <div className="flex items-center gap-2.5">
+                    <GossipLogo size={32} />
+                    <h1 className="text-xl font-extrabold tracking-tight gossip-gradient-text">Gossip</h1>
+                </div>
+                <div className="flex items-center gap-1 relative">
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="rounded-xl text-primary"
+                        title="Ask Gossip AI"
+                        aria-label="Ask Gossip AI"
+                        onClick={handleOpenAiAssistant}
+                    >
+                        <Sparkles className="w-[18px] h-[18px]" />
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="rounded-xl"
+                        title="Toggle Theme"
+                        aria-label="Toggle Theme"
+                        onClick={toggleTheme}
+                    >
+                        {theme === "dark" ? <Sun className="w-[18px] h-[18px] text-amber-400" /> : <Moon className="w-[18px] h-[18px]" />}
+                    </Button>
+                    <Link to="/contacts">
+                        <Button variant="ghost" size="icon" className="rounded-xl" title="New Chat" aria-label="New Chat">
+                            <MessageSquarePlus className="w-[18px] h-[18px]" />
+                        </Button>
+                    </Link>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className="rounded-xl"
+                        title="Menu"
+                        aria-label="Menu"
+                        onClick={() => setShowMenu(!showMenu)}
+                    >
+                        <MoreVertical className="w-[18px] h-[18px]" />
+                    </Button>
+                </div>
+            </div>
+
+            {/* Dropdown Menu */}
             {showMenu && (
                 <>
-                    <div className="fixed inset-0 z-[100]" onClick={() => setShowMenu(false)}></div>
-                    <div className="absolute top-[65px] right-4 md:right-6 w-56 bg-surface rounded-2xl shadow-premium-hover py-2 border border-border/50 z-[101] animate-in fade-in zoom-in-95 duration-200 origin-top-right overflow-hidden">
+                    <div className="fixed inset-0 z-[100]" onClick={() => setShowMenu(false)} />
+                    <div className="absolute top-[64px] right-4 w-56 liquid-card p-1.5 z-[101] animate-in fade-in zoom-in-95 duration-200 origin-top-right">
                         <button
-                            className="w-full text-left px-4 py-3 text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
+                            className="w-full flex items-center gap-2.5 text-left px-3.5 py-2.5 rounded-xl text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
                             onClick={() => {
                                 setShowGroupModal(true);
                                 setShowMenu(false);
                             }}
                         >
-                            New group
+                            <Users className="w-4 h-4 text-primary" />
+                            <span>New group</span>
                         </button>
                         <Link
                             to="/profile"
-                            className="block w-full text-left px-4 py-3 text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium "
+                            className="flex items-center gap-2.5 w-full text-left px-3.5 py-2.5 rounded-xl text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
                             onClick={() => setShowMenu(false)}
                         >
-                            Profile
+                            <Settings className="w-4 h-4 text-text-2" />
+                            <span>Profile &amp; Settings</span>
                         </Link>
-                        <Link
-                            to="/settings"
-                            className="block w-full text-left px-4 py-3 text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
-                            onClick={() => setShowMenu(false)}
-                        >
-                            Settings
-                        </Link>
-                        <div className="h-px bg-border/50 my-1 mx-2" />
+                        <div className="h-px bg-border/60 my-1 mx-2" />
                         <button
-                            className="w-full text-left px-4 py-3 text-[14px] text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 transition-colors font-medium"
+                            className="w-full flex items-center gap-2.5 text-left px-3.5 py-2.5 rounded-xl text-[14px] text-rose-500 hover:bg-rose-500/10 transition-colors font-medium"
                             onClick={handleLogout}
                         >
-                            Log out
+                            <LogOut className="w-4 h-4" />
+                            <span>Log out</span>
                         </button>
                     </div>
                 </>
             )}
 
-            {/* Search */}
-            <div className="px-4 py-3 border-b border-border/30 bg-surface-elevated z-10 transition-all duration-300">
+            {/* Search Bar */}
+            <div className="px-4 py-3 border-b border-border/40 dark:border-white/5 z-10">
                 <div className="relative group">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-2 group-focus-within:text-primary z-10 transition-colors">
-                        <FiSearch className="h-4.5 w-4.5" />
+                        <Search className="h-4 w-4" />
                     </span>
                     <Input
                         name="search-chats"
                         id="search-chats"
-                        placeholder="Search or start new chat"
-                        className="pl-11 h-10 bg-surface border border-transparent focus:border-primary/30 placeholder:text-text-2/60 text-[14px] shadow-sm transition-all"
+                        placeholder="Search chats or people..."
+                        className="pl-10 h-10 bg-surface-elevated/75 border-border/60 focus:border-primary/40 text-[14px]"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
@@ -145,13 +171,13 @@ const Sidebar = React.memo(() => {
             </div>
 
             {/* Chat List */}
-            <div className="flex-1 min-h-0 h-full bg-surface-elevated">
+            <div className="flex-1 min-h-0 h-full">
                 <ChatList searchTerm={searchTerm} />
             </div>
 
             {/* Modals */}
             {showGroupModal && (
-                <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in duration-300">
+                <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-200">
                     <div className="w-full max-w-md animate-in slide-in-from-bottom-4 duration-300">
                         <CreateGroupModal onClose={() => setShowGroupModal(false)} />
                     </div>

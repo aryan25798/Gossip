@@ -27,13 +27,14 @@ export function ChatHeader({
     const isGemini = otherUser.uid === GEMINI_BOT_ID;
 
     return (
-        <div className="h-[60px] md:h-[72px] px-2 md:px-6 flex justify-between items-center glass border-b border-border/30 z-20 shrink-0 sticky top-0 shadow-sm transition-all">
-            <div className="flex items-center gap-1.5 md:gap-4 cursor-pointer overflow-hidden flex-1 group" onClick={onShowInfo}>
+        <div className="h-[62px] md:h-[72px] px-2.5 md:px-5 flex justify-between items-center glass border-b border-border/40 z-20 shrink-0 sticky top-0 transition-all">
+            <div className="flex items-center gap-2 md:gap-3.5 cursor-pointer overflow-hidden flex-1 group min-w-0" onClick={onShowInfo}>
                 <button
-                    className="md:hidden text-text-2 hover:bg-surface-elevated active:bg-surface-elevated rounded-full shrink-0 transition-colors min-w-[36px] min-h-[36px] w-9 h-9 flex items-center justify-center -ml-1 mr-0.5"
+                    aria-label="Back to chats"
+                    className="md:hidden text-text-2 hover:bg-surface-elevated active:bg-surface-elevated rounded-xl shrink-0 transition-colors min-w-[36px] min-h-[36px] w-9 h-9 flex items-center justify-center"
                     onClick={(e) => { e.stopPropagation(); onBack(); }}
                 >
-                    <FaArrowLeft className="text-base" />
+                    <FaArrowLeft className="text-sm" />
                 </button>
                 <div className="relative shrink-0">
                     <Avatar
@@ -119,7 +120,7 @@ export function ChatHeader({
                     {showHeaderMenu && (
                         <>
                             <div className="fixed inset-0 z-30" onClick={() => setShowHeaderMenu(false)}></div>
-                            <div className="absolute top-12 right-0 w-56 bg-surface rounded-2xl shadow-premium-hover py-2 border border-border/50 z-50 animate-in fade-in zoom-in-95 duration-200 origin-top-right overflow-hidden">
+                            <div className="absolute top-12 right-0 w-56 glass rounded-2xl shadow-liquid-lg py-2 z-50 animate-in fade-in zoom-in-95 duration-200 origin-top-right overflow-hidden">
                                 <button
                                     className="w-full text-left px-4 py-3 text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
                                     onClick={() => {
