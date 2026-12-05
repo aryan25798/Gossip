@@ -107,6 +107,14 @@ const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onRep
         peerFallback?.photoURL ||
         null;
 
+    const isMediaBubble =
+        message.type === 'image' ||
+        message.type === 'video' ||
+        Boolean(message.imageUrl || message.videoUrl) ||
+        message.mediaType === 'image' ||
+        message.mediaType === 'video' ||
+        Boolean(message.fileType?.startsWith('image/') || message.fileType?.startsWith('video/'));
+
     return (
         <div
             id={`msg-${message.id}`}
@@ -133,7 +141,7 @@ const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onRep
 
                 <div
                     className={cn(
-                        "relative max-w-[85%] md:max-w-[70%] min-w-[84px] group cursor-pointer lg:cursor-default transition-all duration-200",
+                        "relative max-w-[85%] sm:max-w-[75%] md:max-w-[68%] min-w-[84px] group cursor-pointer lg:cursor-default transition-colors duration-150",
                         isOwn
                             ? "gossip-brand-gradient text-white shadow-liquid"
                             : "bg-surface-elevated/95 dark:bg-surface-elevated/90 border border-border/50 text-text-1 shadow-sm",
@@ -141,7 +149,7 @@ const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onRep
                         isOwn
                             ? (showTail ? "rounded-[20px] rounded-br-[6px]" : "rounded-[20px]")
                             : (showTail ? "rounded-[20px] rounded-bl-[6px]" : "rounded-[20px]"),
-                        "px-3 py-1.5",
+                        isMediaBubble ? "p-1.5" : "px-3 py-1.5",
                         "text-[14.2px] leading-[19.5px]"
                     )}
                     onClick={() => setShowMenu(!showMenu)}

@@ -47,6 +47,7 @@ const ProgressCircle = ({ value, status, onCancel }) => (
 
 const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload }) => {
     const [imgError, setImgError] = React.useState(false);
+    const [imgLoaded, setImgLoaded] = React.useState(false);
 
     // Consolidated URL getter
     const mediaUrl = message.imageUrl || message.fileUrl || message.videoUrl || message.audioUrl || message.url || message.mediaUrl;
@@ -118,26 +119,28 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
 
     const shouldHideText = (text) => {
         if (!text) return true;
+        if (hasMedia && message.fileName && text.trim() === message.fileName.trim()) return true;
         return /^\s*(📷|🎥|📎|📹|🎵)?\s*(Photo|Video|File|Audio|Document)\s*$/i.test(text);
     };
 
+    const hasKnownDimensions = Boolean(message.width && message.height);
+
     return (
-        <div className={cn("relative w-full", hasMedia ? "pb-1" : "")}>
+        <div className={cn("relative w-full", hasMedia ? "pb-0.5" : "")}>
             {/* IMAGE */}
             {displayType === 'image' && (
                 <div
-                    className="relative rounded-lg overflow-hidden mb-1 bg-black/5 dark:bg-black/20 cursor-pointer group"
-                    style={{
-                        aspectRatio: (message.width && message.height) ? `${message.width} / ${message.height}` : '4 / 3',
-                        minHeight: 'auto',
-                        maxHeight: '350px',
-                        width: '100%'
-                    }}
+                    className="relative rounded-2xl overflow-hidden bg-black/10 dark:bg-black/25 cursor-pointer group w-full max-w-[260px] sm:max-w-[310px] md:max-w-[340px]"
+                    style={hasKnownDimensions ? {
+                        aspectRatio: `${message.width} / ${message.height}`,
+                        maxHeight: '360px',
+                    } : undefined}
                     onClick={handleMediaClick}
                 >
-                    {/* Shimmer / Skeleton Background */}
-                    <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/5 to-transparent animate-shimmer"
-                        style={{ backgroundSize: '200% 100%' }} />
+                    {/* Shimmer only while loading */}
+                    {!imgLoaded && !imgError && (
+                        <div className="w-full h-[200px] bg-black/10 dark:bg-white/5 animate-pulse rounded-2xl" />
+                    )}
 
                     {isPending && (
                         <ProgressCircle
@@ -150,20 +153,24 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
                     {!imgError && resolvedUrl ? (
                         <img
                             src={resolvedUrl}
-                            alt="Shared"
+                            alt={message.fileName || "Shared image"}
                             className={cn(
-                                "w-full h-full object-cover rounded-lg transition-all duration-300",
+                                "w-full rounded-2xl block",
+                                hasKnownDimensions ? "h-full object-cover" : "h-auto max-h-[360px] object-contain bg-black/5 dark:bg-black/30",
                                 isPending ? "blur-[2px] opacity-70" : "hover:opacity-95",
-                                // Only show after it actually loads to prevent partial render flash
-                                !resolvedUrl ? "opacity-0" : "opacity-100"
+                                imgLoaded ? "opacity-100" : "opacity-0 absolute inset-0"
                             )}
-                            onError={() => setImgError(true)}
+                            onLoad={() => setImgLoaded(true)}
+                            onError={() => {
+                                setImgLoaded(true);
+                                setImgError(true);
+                            }}
                             loading="lazy"
                             decoding="async"
                         />
                     ) : (
-                        <div className="w-full h-full min-h-[150px] flex flex-col items-center justify-center text-gray-500 gap-2">
-                            <FaFileAlt size={40} className="opacity-50" />
+                        <div className="w-full h-[180px] flex flex-col items-center justify-center text-text-2 gap-2">
+                            <FaFileAlt size={36} className="opacity-50" />
                             <span className="text-xs">Image not available</span>
                         </div>
                     )}
@@ -173,12 +180,11 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
             {/* VIDEO */}
             {displayType === 'video' && resolvedUrl && (
                 <div
-                    className="relative rounded-xl overflow-hidden mb-1 bg-black"
-                    style={{
-                        aspectRatio: (message.width && message.height) ? `${message.width} / ${message.height}` : '4 / 3',
-                        width: '100%',
-                        maxHeight: '350px'
-                    }}
+                    className="relative rounded-2xl overflow-hidden bg-black w-full max-w-[260px] sm:max-w-[310px] md:max-w-[340px]"
+                    style={hasKnownDimensions ? {
+                        aspectRatio: `${message.width} / ${message.height}`,
+                        maxHeight: '360px',
+                    } : undefined}
                     onClick={(e) => e.stopPropagation()}
                 >
                     {isPending && (
@@ -192,7 +198,8 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
                     <VideoPlayer
                         src={resolvedUrl}
                         className={cn(
-                            "w-full h-full",
+                            "w-full",
+                            hasKnownDimensions ? "h-full" : "max-h-[360px]",
                             isPending ? "blur-[2px] opacity-70 pointer-events-none" : ""
                         )}
                         fileName={message.fileName}

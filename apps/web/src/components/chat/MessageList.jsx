@@ -99,7 +99,7 @@ export function MessageList({
                     ref={virtuosoRef}
                     style={{ height: "100%", width: "100%" }}
                     data={messages}
-                    computeItemKey={msg => msg.id || `msg-${Math.random()}`}
+                    computeItemKey={(index, msg) => msg?.id || msg?.clientMessageId || `msg-${index}`}
                     context={contextValue}
                     itemContent={itemContent}
                     initialTopMostItemIndex={messages.length > 0 ? messages.length - 1 : 0}
