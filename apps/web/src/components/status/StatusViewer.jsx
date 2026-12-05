@@ -24,12 +24,6 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
     const { currentUser } = useAuth();
     const { markViewed, deleteStatus } = useStatus();
     const [currentGroup, setCurrentGroup] = useState(statusGroup);
-
-    // Sync if statusGroup prop changes
-    useEffect(() => {
-        setCurrentGroup(statusGroup);
-    }, [statusGroup]);
-
     const [currentIndex, setCurrentIndex] = useState(0);
     const [isPaused, setIsPaused] = useState(false);
     const [replyText, setReplyText] = useState("");
@@ -49,29 +43,30 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
 
     const videoRef = useRef(null);
     const [duration, setDuration] = useState(5000);
+    const [progressPct, setProgressPct] = useState(0);
 
-    // Timer Logic - CSS Animation Handler
+    // Sync if statusGroup prop changes
+    useEffect(() => {
+        setCurrentGroup(statusGroup);
+        setCurrentIndex(0);
+    }, [statusGroup]);
+
+    // Timer Logic - Determine duration per status
     useEffect(() => {
         if (!currentStatus) return;
 
         let currentDuration = 5000;
         if (currentStatus.type === 'video') {
-            // Default or wait for onLoadedMetadata
-            currentDuration = videoRef.current?.duration ? videoRef.current.duration * 1000 : 5000;
+            currentDuration = videoRef.current?.duration ? videoRef.current.duration * 1000 : 15000;
         }
         setDuration(currentDuration);
+        setProgressPct(0);
     }, [currentStatus]);
 
-    const handleAnimationEnd = () => {
-        // Defer state update to avoid "Node cannot be found" if unmounting occurs immediately
-        setTimeout(() => {
-            handleNext();
-        }, 0);
-    };
-
-    const handleNext = () => {
+    const handleNext = React.useCallback(() => {
         if (currentIndex < currentGroup.statuses.length - 1) {
             setCurrentIndex(prev => prev + 1);
+            setProgressPct(0);
         } else {
             // Check if there is a next group in allStatuses
             if (allStatuses.length > 0) {
@@ -79,12 +74,35 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                 if (currentGroupIndex !== -1 && currentGroupIndex < allStatuses.length - 1) {
                     setCurrentGroup(allStatuses[currentGroupIndex + 1]);
                     setCurrentIndex(0);
+                    setProgressPct(0);
                     return;
                 }
             }
             onClose();
         }
-    };
+    }, [currentIndex, currentGroup, allStatuses, onClose]);
+
+    // Reliable JS progress timer (unaffected by prefers-reduced-motion CSS overrides)
+    useEffect(() => {
+        if (!currentStatus || isPaused || showMenu || showViewers) return;
+        const safeDuration = Math.max(duration || 5000, 1000);
+        const tickMs = 50;
+        const step = (tickMs / safeDuration) * 100;
+
+        const timer = setInterval(() => {
+            setProgressPct((prev) => {
+                const next = prev + step;
+                if (next >= 100) {
+                    clearInterval(timer);
+                    setTimeout(() => handleNext(), 0);
+                    return 100;
+                }
+                return next;
+            });
+        }, tickMs);
+
+        return () => clearInterval(timer);
+    }, [currentStatus, duration, isPaused, showMenu, showViewers, handleNext]);
 
     const handlePrev = () => {
         if (currentIndex > 0) {
@@ -169,22 +187,15 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                         <IoClose className="w-6 h-6" />
                     </button>
 
-                    {/* Progress Bar Container - CSS Animation */}
+                    {/* Progress Bar Container */}
                     <div className="absolute top-2 w-full max-w-2xl px-2 flex gap-1 z-40">
                         {currentGroup.statuses.map((_, idx) => (
-                            <div key={idx} className="h-0.5 flex-1 bg-white/30 rounded-full overflow-hidden">
+                            <div key={idx} className="h-1 flex-1 bg-white/30 rounded-full overflow-hidden">
                                 <div
-                                    className={`h-full bg-white origin-left ${idx === currentIndex ? 'animate-progress' : idx < currentIndex ? 'w-full' : 'w-0'}`}
+                                    className="h-full bg-white rounded-full transition-[width] duration-75 linear"
                                     style={{
-                                        width: idx < currentIndex ? '100%' : idx > currentIndex ? '0%' : '100%',
-                                        animationDuration: idx === currentIndex ? `${duration}ms` : '0ms',
-                                        animationPlayState: isPaused ? 'paused' : 'running',
-                                        transform: idx === currentIndex ? 'scaleX(0)' : 'none', // Initial state for animation
-                                        // We use a custom keyframe defined in global CSS or inline style for scaleX from 0 to 1?
-                                        // Actually simplest is 'width' transition if we didn't want animation.
-                                        // For CSS animation: 'width' 0->100%
+                                        width: idx < currentIndex ? '100%' : idx === currentIndex ? `${progressPct}%` : '0%',
                                     }}
-                                    onAnimationEnd={idx === currentIndex ? handleAnimationEnd : undefined}
                                 />
                             </div>
                         ))}
