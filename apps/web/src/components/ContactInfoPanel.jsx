@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { summarizeChat, AiUnconfiguredError } from '../services/AIAgentService';
 import { FaTimes, FaBell, FaBellSlash, FaTrash, FaChevronRight, FaStar, FaShieldAlt, FaFileAlt, FaExternalLinkAlt, FaEnvelope, FaBan, FaArrowLeft, FaPhone, FaUserMinus, FaUserPlus, FaUserClock, FaUserCheck, FaSignOutAlt, FaSearch } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -297,23 +298,23 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
 
     const totalCount = mediaItems.media.length + mediaItems.links.length + mediaItems.docs.length;
 
-    return (
+    const panelContent = (
         <AnimatePresence mode="wait">
             {isOpen && (
                 <>
-                    {/* Mobile Backdrop */}
+                    {/* Backdrop */}
                     <motion.div
+                        key="contact-backdrop"
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0 }}
-                        className="lg:hidden fixed inset-0 bg-black/60 z-[60] backdrop-blur-sm"
+                        className="fixed inset-0 bg-black/50 z-[110] backdrop-blur-sm"
                         onClick={onClose}
                     />
 
                     <motion.div
                         key="contact-panel"
-                        // Responsive Layout: Full screen fixed on mobile (z-[70]), Sidebar on desktop
-                        className="fixed inset-0 lg:static lg:h-full lg:w-[340px] xl:w-[400px] flex flex-col bg-surface/95 backdrop-blur-xl border-l border-border/50 z-[70] shadow-2xl"
+                        className="fixed inset-y-0 right-0 w-full sm:w-[400px] md:w-[420px] max-w-full h-[100dvh] flex flex-col glass border-l border-border/50 z-[120] shadow-liquid-lg overflow-hidden"
                         initial={{ x: '100%' }}
                         animate={{ x: 0 }}
                         exit={{ x: '100%' }}
@@ -360,9 +361,9 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                                 <h4 className="text-[13px] font-medium text-text-2 mb-1">
                                                     {fullUser.email ? 'Email' : 'Phone'}
                                                 </h4>
-                                                <div className="text-[16px] text-text-1 flex items-center gap-3">
-                                                    <span>{fullUser.email || fullUser.phoneNumber || 'No contact info'}</span>
-                                                    {fullUser.email ? <FaEnvelope className="text-text-2 text-xs" /> : <FaPhone className="text-text-2 text-xs" />}
+                                                <div className="text-[15px] text-text-1 flex items-center gap-3 min-w-0">
+                                                    <span className="truncate break-all">{fullUser.email || fullUser.phoneNumber || 'No contact info'}</span>
+                                                    {fullUser.email ? <FaEnvelope className="text-text-2 text-xs shrink-0" /> : <FaPhone className="text-text-2 text-xs shrink-0" />}
                                                 </div>
                                             </div>
 
@@ -400,7 +401,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                                         </div>
                                                     </div>
                                                 ) : (
-                                                    <p className="text-[15px] text-text-1 leading-relaxed">{fullUser.about || 'Hey there! I am using WhatsClone.'}</p>
+                                                    <p className="text-[15px] text-text-1 leading-relaxed">{fullUser.about || 'Hey there! I am using Gossip.'}</p>
                                                 )}
                                             </div>
                                         </div>
@@ -846,4 +847,6 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
             )}
         </AnimatePresence>
     );
+
+    return typeof document !== 'undefined' ? createPortal(panelContent, document.body) : panelContent;
 }

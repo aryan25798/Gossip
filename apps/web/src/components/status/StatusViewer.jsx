@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { createPortal } from "react-dom";
+import { motion } from "framer-motion";
 import { IoClose, IoChevronBack, IoPaperPlane, IoVolumeMute, IoVolumeHigh, IoChevronUp, IoEyeOutline, IoTrashOutline } from "react-icons/io5";
 import { FaEllipsisV } from "react-icons/fa";
 import { Avatar } from "../ui/Avatar";
@@ -10,8 +11,12 @@ import { replyToStatus } from "../../services/statusService";
 
 const toSafeDate = (ts) => {
     if (!ts) return new Date();
-    if (typeof ts.toDate === 'function') return ts.toDate();
-    return new Date(ts);
+    if (typeof ts.toDate === 'function') {
+        const d = ts.toDate();
+        return d instanceof Date && !isNaN(d.getTime()) ? d : new Date();
+    }
+    const d = new Date(ts);
+    return isNaN(d.getTime()) ? new Date() : d;
 };
 
 const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
@@ -120,14 +125,13 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
 
     if (!currentStatus) return null;
 
-    return (
-        <AnimatePresence>
-            <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[100] flex bg-[#070b14]"
-            >
+    const viewerContent = (
+        <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[9999] flex bg-[#070b14]"
+        >
                 {/* DESKTOP SIDEBAR (Hidden on mobile) */}
                 <div className="hidden md:flex w-[340px] glass border-r border-border/40 flex-col overflow-y-auto">
                     <div className="p-4 border-b border-border/40">
@@ -261,8 +265,10 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                 src={currentStatus.content}
                                 className="max-h-full max-w-full object-contain"
                                 autoPlay={!isPaused}
+                                playsInline
+                                webkit-playsinline="true"
                                 muted={muted}
-                                onLoadedMetadata={(e) => setDuration(e.target.duration * 1000)}
+                                onLoadedMetadata={(e) => setDuration((e.target.duration || 5) * 1000)}
                             />
                         ) : (
                             <img
@@ -361,9 +367,10 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                         </div>
                     )}
                 </div>
-            </motion.div>
-        </AnimatePresence>
+        </motion.div>
     );
+
+    return typeof document !== 'undefined' ? createPortal(viewerContent, document.body) : viewerContent;
 };
 
 export default StatusViewer;

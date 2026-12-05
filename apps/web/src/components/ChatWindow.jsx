@@ -556,19 +556,12 @@ export default function ChatWindow({ chat, setChat }) {
                 )}
             </AnimatePresence>
 
-            <AnimatePresence>
-                {showContactInfo && (
-                    <motion.div
-                        initial={{ x: '100%' }}
-                        animate={{ x: 0 }}
-                        exit={{ x: '100%' }}
-                        transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                        className="absolute top-0 right-0 h-full w-full md:w-[420px] z-[100] bg-surface border-l border-border/50 shadow-2xl"
-                    >
-                        <ContactInfoPanel user={otherUser} chat={chat} isOpen={true} onClose={() => setShowContactInfo(false)} />
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            <ContactInfoPanel
+                user={otherUser}
+                chat={chat}
+                isOpen={showContactInfo}
+                onClose={() => setShowContactInfo(false)}
+            />
 
             {/* Media Viewer */}
             {activeMediaMessage && (
