@@ -90,7 +90,7 @@ export const userService = {
 
         let query = supabase
             .from('users')
-            .select('id, display_name, email, avatar_url, about_status, last_seen_at', { count: 'exact' })
+            .select('id, display_name, email, avatar_url, about_status, last_seen_at', { count: 'estimated' })
             .neq('id', currentUserId);
 
         const cleaned = sanitizeSearchTerm(searchTerm);

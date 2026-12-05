@@ -8,6 +8,7 @@ import { formatDistanceToNow } from "date-fns";
 import { useAuth } from "../../contexts/AuthContext";
 import { useStatus } from "../../contexts/StatusContext";
 import { replyToStatus } from "../../services/statusService";
+import toast from "react-hot-toast";
 
 const toSafeDate = (ts) => {
     if (!ts) return new Date();
@@ -109,9 +110,9 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
         try {
             await replyToStatus(currentUser, currentGroup.user, currentStatus, replyText);
             setReplyText("");
-            alert("Reply sent!");
+            toast.success("Reply sent!");
         } catch {
-            alert("Failed to send reply.");
+            toast.error("Failed to send reply.");
         } finally {
             setIsPaused(false);
         }

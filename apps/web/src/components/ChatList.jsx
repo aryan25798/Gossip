@@ -81,7 +81,8 @@ const ChatList = React.memo(({ searchTerm }) => {
 
     useEffect(() => {
         const handleSearch = async () => {
-            if (!searchTerm || !searchTerm.trim() || !currentUid) {
+            const trimmed = searchTerm?.trim() || '';
+            if (trimmed.length < 2 || !currentUid) {
                 setSearchResults([]);
                 setSearchLastDoc(null);
                 setSearchHasMore(false);
@@ -90,7 +91,7 @@ const ChatList = React.memo(({ searchTerm }) => {
             }
             setSearching(true);
             try {
-                const { users, lastDoc: newLastDoc } = await searchUsersPaged(searchTerm, currentUid, null, 15);
+                const { users, lastDoc: newLastDoc } = await searchUsersPaged(trimmed, currentUid, null, 15);
                 setSearchResults(users);
                 setSearchLastDoc(newLastDoc);
                 setSearchHasMore(users.length === 15);
@@ -101,7 +102,7 @@ const ChatList = React.memo(({ searchTerm }) => {
             }
         };
 
-        const timeout = setTimeout(handleSearch, 500);
+        const timeout = setTimeout(handleSearch, 400);
         return () => clearTimeout(timeout);
     }, [searchTerm, currentUid]);
 
