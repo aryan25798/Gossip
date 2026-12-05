@@ -45,12 +45,20 @@ const ProgressCircle = ({ value, status, onCancel }) => (
     </div>
 );
 
-const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload }) => {
-    const [imgError, setImgError] = React.useState(false);
-    const [imgLoaded, setImgLoaded] = React.useState(false);
+const loadedImageUrls = new Set();
+const imageDimensionsCache = new Map();
 
+const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload }) => {
     // Consolidated URL getter
     const mediaUrl = message.imageUrl || message.fileUrl || message.videoUrl || message.audioUrl || message.url || message.mediaUrl;
+    const cachedSyncUrl = React.useMemo(() => {
+        if (!mediaUrl) return mediaUrl;
+        return getSyncCachedMedia(mediaUrl) || mediaUrl;
+    }, [mediaUrl]);
+
+    const [imgError, setImgError] = React.useState(false);
+    const [imgLoaded, setImgLoaded] = React.useState(() => Boolean(loadedImageUrls.has(cachedSyncUrl) || loadedImageUrls.has(mediaUrl)));
+    const [measuredDims, setMeasuredDims] = React.useState(() => imageDimensionsCache.get(mediaUrl) || null);
 
     // 🧠 SMART TYPE DETECTION (Memoized)
     const displayType = React.useMemo(() => {
@@ -69,10 +77,10 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
         return 'text';
     }, [message, mediaUrl]);
 
-    // Resolve cached URL (skip IndexedDB blob replacement for videos so mobile Range streaming stays intact without flicker)
+    // Keep URL stable once loaded so scrolling/remounting never swaps src mid-frame
     const [resolvedUrl, setResolvedUrl] = React.useState(() => {
-        if (displayType === 'video') return mediaUrl;
-        return getSyncCachedMedia(mediaUrl) || mediaUrl;
+        if (displayType === 'video' || loadedImageUrls.has(mediaUrl)) return mediaUrl;
+        return cachedSyncUrl || mediaUrl;
     });
     const lastUrlRef = React.useRef(mediaUrl);
 
@@ -82,21 +90,22 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
 
         if (lastUrlRef.current !== mediaUrl) {
             setResolvedUrl(mediaUrl);
+            setImgLoaded(loadedImageUrls.has(mediaUrl));
+            setMeasuredDims(imageDimensionsCache.get(mediaUrl) || null);
             lastUrlRef.current = mediaUrl;
         }
 
-        if (displayType === 'video') return;
+        if (displayType === 'video' || loadedImageUrls.has(mediaUrl)) return;
 
         let isMounted = true;
         const resolve = async () => {
             try {
-                if (lastUrlRef.current?.startsWith('blob:')) return;
+                if (lastUrlRef.current?.startsWith('blob:') || loadedImageUrls.has(mediaUrl)) return;
 
                 const cached = await getCachedMedia(mediaUrl);
-                if (cached && isMounted) {
+                if (cached && isMounted && !loadedImageUrls.has(mediaUrl)) {
                     setResolvedUrl(cached);
                     lastUrlRef.current = cached;
-                    return;
                 }
             } catch (e) {
                 console.warn("Cache check failed", e);
@@ -123,25 +132,25 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
         return /^\s*(📷|🎥|📎|📹|🎵)?\s*(Photo|Video|File|Audio|Document)\s*$/i.test(text);
     };
 
-    const hasKnownDimensions = Boolean(message.width && message.height);
+    const effectiveWidth = message.width || measuredDims?.width;
+    const effectiveHeight = message.height || measuredDims?.height;
+    const hasKnownDimensions = Boolean(effectiveWidth && effectiveHeight);
 
     return (
         <div className={cn("relative w-full", hasMedia ? "pb-0.5" : "")}>
             {/* IMAGE */}
             {displayType === 'image' && (
                 <div
-                    className="relative rounded-2xl overflow-hidden bg-black/10 dark:bg-black/25 cursor-pointer group w-full max-w-[260px] sm:max-w-[310px] md:max-w-[340px]"
+                    className={cn(
+                        "relative rounded-2xl overflow-hidden bg-black/10 dark:bg-black/25 cursor-pointer group w-full max-w-[260px] sm:max-w-[310px] md:max-w-[340px]",
+                        !hasKnownDimensions && !imgLoaded && !imgError ? "min-h-[200px]" : ""
+                    )}
                     style={hasKnownDimensions ? {
-                        aspectRatio: `${message.width} / ${message.height}`,
+                        aspectRatio: `${effectiveWidth} / ${effectiveHeight}`,
                         maxHeight: '360px',
                     } : undefined}
                     onClick={handleMediaClick}
                 >
-                    {/* Shimmer only while loading */}
-                    {!imgLoaded && !imgError && (
-                        <div className="w-full h-[200px] bg-black/10 dark:bg-white/5 animate-pulse rounded-2xl" />
-                    )}
-
                     {isPending && (
                         <ProgressCircle
                             value={progress}
@@ -157,16 +166,24 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
                             className={cn(
                                 "w-full rounded-2xl block",
                                 hasKnownDimensions ? "h-full object-cover" : "h-auto max-h-[360px] object-contain bg-black/5 dark:bg-black/30",
-                                isPending ? "blur-[2px] opacity-70" : "hover:opacity-95",
-                                imgLoaded ? "opacity-100" : "opacity-0 absolute inset-0"
+                                isPending ? "blur-[2px] opacity-70" : "hover:opacity-95"
                             )}
-                            onLoad={() => setImgLoaded(true)}
+                            onLoad={(e) => {
+                                if (mediaUrl) loadedImageUrls.add(mediaUrl);
+                                if (resolvedUrl) loadedImageUrls.add(resolvedUrl);
+                                const nw = e.currentTarget?.naturalWidth;
+                                const nh = e.currentTarget?.naturalHeight;
+                                if (nw && nh && mediaUrl && !imageDimensionsCache.has(mediaUrl)) {
+                                    const dims = { width: nw, height: nh };
+                                    imageDimensionsCache.set(mediaUrl, dims);
+                                    setMeasuredDims(dims);
+                                }
+                                setImgLoaded(true);
+                            }}
                             onError={() => {
                                 setImgLoaded(true);
                                 setImgError(true);
                             }}
-                            loading="lazy"
-                            decoding="async"
                         />
                     ) : (
                         <div className="w-full h-[180px] flex flex-col items-center justify-center text-text-2 gap-2">

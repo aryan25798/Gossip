@@ -106,9 +106,8 @@ export function MessageList({
                     followOutput={(isAtBottom) => isAtBottom ? "auto" : false}
                     alignToBottom={true}
                     defaultItemHeight={72}
-                    increaseViewportBy={200}
+                    increaseViewportBy={{ top: 800, bottom: 800 }}
                     atBottomThreshold={200}
-                    overscan={{ main: 200, reverse: 200 }}
                     startReached={hasMoreMessages && !loadingHistory && handleLoadMore ? handleLoadMore : undefined}
                     components={{
                         Footer: () => <div className="h-4 w-full invisible" />,
