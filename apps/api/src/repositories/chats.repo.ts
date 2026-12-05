@@ -10,15 +10,17 @@ interface RawMediaMetadata {
     height?: number | null;
 }
 
-function mapRawMessage(m: Record<string, unknown>, senderName?: string): MessageItem {
+function mapRawMessage(m: Record<string, unknown>, senderName?: string, senderPhoto?: string | null): MessageItem {
     const meta = (m.media_metadata as RawMediaMetadata | null) || null;
     const isSoftDeleted = Boolean(m.is_deleted);
+    const joinedUser = (m.users as { display_name?: string; avatar_url?: string | null } | null) || null;
     return {
         id: String(m.id),
         clientMessageId: m.client_message_id ? String(m.client_message_id) : undefined,
         conversationId: String(m.conversation_id),
         senderId: String(m.sender_id),
-        senderName: senderName || (m.users as { display_name?: string } | null)?.display_name || 'User',
+        senderName: senderName || joinedUser?.display_name || undefined,
+        senderPhoto: senderPhoto !== undefined ? senderPhoto : (joinedUser?.avatar_url ?? null),
         text: isSoftDeleted ? 'This message was deleted' : String(m.content || ''),
         content: isSoftDeleted ? '' : String(m.content || ''),
         type: (m.message_type as MessageItem['type']) || 'text',

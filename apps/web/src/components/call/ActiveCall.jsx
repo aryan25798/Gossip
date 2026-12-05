@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from "../../contexts/AuthContext";
-import { FaMicrophone, FaMicrophoneSlash, FaVideo, FaVideoSlash, FaPhoneSlash, FaExpand, FaClock } from 'react-icons/fa';
+import { FaMicrophone, FaMicrophoneSlash, FaVideo, FaVideoSlash, FaPhoneSlash, FaClock, FaSlidersH } from 'react-icons/fa';
 import { FaCameraRotate } from 'react-icons/fa6';
 import { motion, AnimatePresence } from 'framer-motion';
+import { VIDEO_QUALITY_PRESETS } from '../../utils/webrtcConfig';
 
 const NetworkSignal = ({ quality }) => {
     const bars = quality === 'good' ? 4 : quality === 'fair' ? 2 : 1;
@@ -40,11 +41,18 @@ export default function ActiveCall({
     isVideoEnabled,
     activeLocalStream, // NEW PROP
     activeRemoteStream, // NEW PROP
-    networkQuality // NEW PROP
+    networkQuality, // NEW PROP
+    videoQuality = 'auto',
+    onChangeVideoQuality,
+    actualVideoStats,
+    callNotice,
+    canSwitchCamera = true,
+    isSwitchingCamera = false,
 }) {
     const { currentUser } = useAuth();
     const [duration, setDuration] = useState(0);
     const [showControls, setShowControls] = useState(true); // NEW STATE
+    const [showQualityMenu, setShowQualityMenu] = useState(false);
     const { otherUser, connectionState } = callState;
 
     // FIX: Force attach remote stream when component mounts or stream changes
@@ -145,6 +153,17 @@ export default function ActiveCall({
                                     <span className="poor-connection-v9">Poor Connection</span>
                                 )}
                                 <span className="duration-v9">{formatTime(duration)}</span>
+                                {actualVideoStats?.width && actualVideoStats?.height && (
+                                    <span className="text-[11px] text-white/75 bg-black/40 px-2.5 py-0.5 rounded-full border border-white/10">
+                                        {(VIDEO_QUALITY_PRESETS[videoQuality]?.shortLabel || 'Auto')} · {actualVideoStats.width}×{actualVideoStats.height}
+                                        {actualVideoStats.frameRate ? ` @ ${actualVideoStats.frameRate}fps` : ''}
+                                    </span>
+                                )}
+                                {callNotice && (
+                                    <span className="text-xs text-amber-200 bg-amber-950/80 border border-amber-400/30 px-3 py-1 rounded-full max-w-xs">
+                                        {callNotice}
+                                    </span>
+                                )}
                             </div>
                         </motion.div>
                     )}
@@ -190,12 +209,48 @@ export default function ActiveCall({
                             </button>
 
                             <button
-                                className="control-btn-v9"
+                                className={`control-btn-v9 ${isSwitchingCamera ? 'opacity-60' : ''}`}
                                 onClick={onSwitchCamera}
-                                title="Switch Camera"
+                                disabled={isSwitchingCamera || !isVideoEnabled}
+                                title={canSwitchCamera ? 'Switch Camera' : 'Single camera device'}
                             >
                                 <FaCameraRotate />
                             </button>
+
+                            <div className="relative">
+                                <button
+                                    className={`control-btn-v9 ${showQualityMenu ? 'bg-white/25' : ''}`}
+                                    onClick={() => setShowQualityMenu(p => !p)}
+                                    title={`Video Quality (${VIDEO_QUALITY_PRESETS[videoQuality]?.shortLabel || 'Auto'})`}
+                                >
+                                    <FaSlidersH />
+                                </button>
+                                {showQualityMenu && (
+                                    <div className="absolute bottom-14 left-1/2 -translate-x-1/2 w-48 bg-[#1f2c33] border border-white/15 rounded-xl shadow-2xl p-1.5 z-50 text-left">
+                                        <div className="px-2.5 py-1 text-[11px] uppercase tracking-wider text-white/50 font-semibold">
+                                            Video Quality
+                                        </div>
+                                        {Object.values(VIDEO_QUALITY_PRESETS).map((preset) => (
+                                            <button
+                                                key={preset.id}
+                                                type="button"
+                                                onClick={() => {
+                                                    onChangeVideoQuality?.(preset.id);
+                                                    setShowQualityMenu(false);
+                                                }}
+                                                className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                                                    videoQuality === preset.id
+                                                        ? 'bg-emerald-600 text-white font-semibold'
+                                                        : 'text-white/85 hover:bg-white/10'
+                                                }`}
+                                            >
+                                                <span>{preset.label}</span>
+                                                {videoQuality === preset.id && <span>✓</span>}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
 
                             <button className="control-btn-v9 end-v9" onClick={onEnd}>
                                 <FaPhoneSlash />

@@ -157,6 +157,109 @@ export const notificationService = {
             supabase.removeChannel(channel);
         };
     },
+
+    getVapidPublicKey: async (): Promise<{ configured: boolean; publicKey: string | null }> => {
+        if (!isApiConfigured) return { configured: false, publicKey: null };
+        try {
+            return await apiRequest<{ configured: boolean; publicKey: string | null }>('/notifications/vapid-public-key');
+        } catch {
+            return { configured: false, publicKey: null };
+        }
+    },
+
+    subscribeToPush: async (): Promise<{ subscribed: boolean; reason?: string }> => {
+        if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+            return { subscribed: false, reason: 'Web Push is not supported in this browser.' };
+        }
+        if (!isApiConfigured) {
+            return { subscribed: false, reason: 'Backend API is not configured for push delivery.' };
+        }
+
+        const vapid = await notificationService.getVapidPublicKey();
+        if (!vapid.configured || !vapid.publicKey) {
+            return { subscribed: false, reason: 'Push server keys (VAPID) are not configured on backend.' };
+        }
+
+        const registration = await navigator.serviceWorker.ready;
+        let sub = await registration.pushManager.getSubscription();
+        if (!sub) {
+            const padding = '='.repeat((4 - (vapid.publicKey.length % 4)) % 4);
+            const base64 = (vapid.publicKey + padding).replace(/-/g, '+').replace(/_/g, '/');
+            const rawData = window.atob(base64);
+            const keyBytes = new Uint8Array(rawData.length);
+            for (let i = 0; i < rawData.length; i += 1) {
+                keyBytes[i] = rawData.charCodeAt(i);
+            }
+            sub = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: keyBytes,
+            });
+        }
+
+        const json = sub.toJSON();
+        if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+            return { subscribed: false, reason: 'Browser returned an incomplete push subscription.' };
+        }
+
+        await apiRequest('/notifications/subscribe', {
+            method: 'POST',
+            body: {
+                endpoint: json.endpoint,
+                keys: {
+                    p256dh: json.keys.p256dh,
+                    auth: json.keys.auth,
+                },
+            },
+        });
+
+        return { subscribed: true };
+    },
+
+    unsubscribeFromPush: async (): Promise<boolean> => {
+        if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return false;
+        try {
+            const registration = await navigator.serviceWorker.ready;
+            const sub = await registration.pushManager.getSubscription();
+            if (!sub) return true;
+            const endpoint = sub.endpoint;
+            await sub.unsubscribe();
+            if (isApiConfigured && endpoint) {
+                await apiRequest('/notifications/subscribe', {
+                    method: 'DELETE',
+                    body: { endpoint },
+                });
+            }
+            return true;
+        } catch {
+            return false;
+        }
+    },
+
+    dispatchNotification: async (input: {
+        targetUserId: string;
+        title: string;
+        body: string;
+        type:
+            | 'new_message'
+            | 'incoming_call'
+            | 'missed_call'
+            | 'friend_request'
+            | 'friend_accepted'
+            | 'group_invite'
+            | 'status_update'
+            | 'system';
+        data?: Record<string, unknown>;
+    }) => {
+        if (!isApiConfigured || !input.targetUserId) return null;
+        try {
+            return await apiRequest('/notifications/dispatch', {
+                method: 'POST',
+                body: input,
+            });
+        } catch {
+            return null;
+        }
+    },
 };
 
 export default notificationService;

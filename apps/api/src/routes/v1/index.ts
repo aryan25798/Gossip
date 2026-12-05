@@ -7,6 +7,7 @@ import type { MediaService } from '../../services/media.service.js';
 import type { UserService } from '../../services/user.service.js';
 import type { ChatService } from '../../services/chat.service.js';
 import type { AdminService } from '../../services/admin.service.js';
+import type { PushService } from '../../services/push.service.js';
 import type { NotificationsRepository } from '../../repositories/notifications.repo.js';
 import type { StatusesRepository } from '../../repositories/statuses.repo.js';
 import type { UsersRepository } from '../../repositories/users.repo.js';
@@ -33,6 +34,7 @@ export interface V1RouterDependencies {
     userService: UserService;
     chatService: ChatService;
     adminService: AdminService;
+    pushService: PushService;
     notificationsRepo: NotificationsRepository;
     statusesRepo: StatusesRepository;
     usersRepo: UsersRepository;
@@ -79,6 +81,7 @@ export async function registerV1Routes(app: FastifyInstance, deps: V1RouterDepen
     await app.register(notificationRoutes, {
         prefix: '/notifications',
         notificationsRepo: deps.notificationsRepo,
+        pushService: deps.pushService,
         authenticate: deps.authenticate,
     });
 

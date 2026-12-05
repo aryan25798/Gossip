@@ -28,6 +28,9 @@ const EnvSchema = z.object({
     TURN_SERVER_URL: z.string().trim().optional().default(''),
     TURN_USERNAME: z.string().trim().optional().default(''),
     TURN_CREDENTIAL: z.string().trim().optional().default(''),
+    VAPID_PUBLIC_KEY: z.string().trim().optional().default(''),
+    VAPID_PRIVATE_KEY: z.string().trim().optional().default(''),
+    VAPID_SUBJECT: z.string().trim().optional().default('mailto:admin@novachat.app'),
     RATE_LIMIT_MAX: z.coerce.number().int().positive().default(200),
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
     AI_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
@@ -51,6 +54,9 @@ export interface AppConfig {
     turnServerUrl: string;
     turnUsername: string;
     turnCredential: string;
+    vapidPublicKey: string;
+    vapidPrivateKey: string;
+    vapidSubject: string;
     rateLimitMax: number;
     rateLimitWindowMs: number;
     aiRateLimitMax: number;
@@ -59,6 +65,7 @@ export interface AppConfig {
     supabaseConfigured: boolean;
     geminiConfigured: boolean;
     meteredConfigured: boolean;
+    vapidConfigured: boolean;
 }
 
 export function parseEnv(raw: Record<string, string | undefined> = process.env): AppConfig {
@@ -76,6 +83,7 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
     const supabaseConfigured = Boolean(supabaseUrl && supabaseServiceRoleKey);
     const geminiConfigured = Boolean(parsed.GEMINI_API_KEY);
     const meteredConfigured = Boolean(parsed.METERED_DOMAIN && parsed.METERED_API_KEY);
+    const vapidConfigured = Boolean(parsed.VAPID_PUBLIC_KEY && parsed.VAPID_PRIVATE_KEY);
 
     if (parsed.NODE_ENV === 'production' && !supabaseConfigured) {
         throw new Error('FATAL: SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in production.');
@@ -97,6 +105,9 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
         turnServerUrl: parsed.TURN_SERVER_URL,
         turnUsername: parsed.TURN_USERNAME,
         turnCredential: parsed.TURN_CREDENTIAL,
+        vapidPublicKey: parsed.VAPID_PUBLIC_KEY,
+        vapidPrivateKey: parsed.VAPID_PRIVATE_KEY,
+        vapidSubject: parsed.VAPID_SUBJECT,
         rateLimitMax: parsed.RATE_LIMIT_MAX,
         rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
         aiRateLimitMax: parsed.AI_RATE_LIMIT_MAX,
@@ -105,5 +116,6 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
         supabaseConfigured,
         geminiConfigured,
         meteredConfigured,
+        vapidConfigured,
     };
 }

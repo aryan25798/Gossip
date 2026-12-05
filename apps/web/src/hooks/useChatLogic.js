@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { v4 as uuidv4 } from "uuid";
 import {
     subscribeToMessages,
@@ -7,6 +7,7 @@ import {
     loadOlderMessages,
     resetChatUnreadCount,
 } from "../services/chatService";
+import { getUsersByIds } from "../services/userService";
 import { preCacheMedia } from "../utils/mediaCache";
 
 export function useChatLogic(chat, currentUser) {
@@ -24,6 +25,8 @@ export function useChatLogic(chat, currentUser) {
     const [pendingQueue, setPendingQueue] = useState([]);
     const [rtdbStatus, setRtdbStatus] = useState({});
     const [typingUsers, setTypingUsers] = useState({});
+    const [extraProfiles, setExtraProfiles] = useState({});
+    const fetchedIdsRef = useRef(new Set());
 
     if (chatKey !== prevChatKey) {
         setPrevChatKey(chatKey);
@@ -179,13 +182,94 @@ export function useChatLogic(chat, currentUser) {
         });
     }, [messages, historyMessages, serverResults, activePendingQueue]);
 
+    const profileMap = useMemo(() => {
+        const map = new Map();
+        if (userId) {
+            map.set(userId, {
+                displayName: currentUser?.displayName || currentUser?.email || 'You',
+                photoURL: currentUser?.photoURL || null,
+            });
+        }
+        if (chat?.otherUser?.uid || chat?.otherUser?.id) {
+            const oid = chat.otherUser.uid || chat.otherUser.id;
+            map.set(oid, {
+                displayName: chat.otherUser.displayName || chat.name || 'User',
+                photoURL: chat.otherUser.photoURL || chat.photoURL || null,
+            });
+        }
+        if (chat?.participantInfo && typeof chat.participantInfo === 'object') {
+            for (const [pid, info] of Object.entries(chat.participantInfo)) {
+                if (info) {
+                    map.set(pid, {
+                        displayName: info.displayName || 'Unknown User',
+                        photoURL: info.photoURL ?? null,
+                    });
+                }
+            }
+        }
+        for (const [eid, info] of Object.entries(extraProfiles)) {
+            if (info) {
+                map.set(eid, info);
+            }
+        }
+        return map;
+    }, [userId, currentUser, chat?.otherUser, chat?.name, chat?.photoURL, chat?.participantInfo, extraProfiles]);
+
+    useEffect(() => {
+        const missing = new Set();
+        for (const m of sortedMessages) {
+            const sid = m?.senderId;
+            if (!sid || sid === 'gemini-ai' || sid === 'system') continue;
+            const known = profileMap.get(sid);
+            if ((!known || !known.displayName) && (!m.senderName || m.senderName === 'User') && !fetchedIdsRef.current.has(sid)) {
+                missing.add(sid);
+                fetchedIdsRef.current.add(sid);
+            }
+        }
+        if (missing.size === 0) return;
+
+        let cancelled = false;
+        getUsersByIds(Array.from(missing))
+            .then((users) => {
+                if (cancelled || !Array.isArray(users) || users.length === 0) return;
+                setExtraProfiles((prev) => {
+                    const next = { ...prev };
+                    for (const u of users) {
+                        const uid = u.id || u.uid;
+                        if (uid) {
+                            next[uid] = {
+                                displayName: u.displayName || u.email || 'Unknown User',
+                                photoURL: u.photoURL ?? null,
+                            };
+                        }
+                    }
+                    return next;
+                });
+            })
+            .catch(() => {
+                // Keep graceful fallback
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [sortedMessages, profileMap]);
+
     const processMessages = useMemo(() => {
         return sortedMessages.map((msg, i) => {
             const nextMsg = sortedMessages[i + 1];
             const showTail = !nextMsg || nextMsg.senderId !== msg.senderId || nextMsg.type === 'call_log';
-            return { ...msg, showTail };
+            const profile = msg.senderId ? profileMap.get(msg.senderId) : null;
+            const cleanRawName = msg.senderName && msg.senderName !== 'User' ? msg.senderName : '';
+            const resolvedName = profile?.displayName || cleanRawName || 'Unknown User';
+            const resolvedPhoto = profile?.photoURL ?? msg.senderPhoto ?? null;
+            return {
+                ...msg,
+                senderName: resolvedName,
+                senderPhoto: resolvedPhoto,
+                showTail,
+            };
         });
-    }, [sortedMessages]);
+    }, [sortedMessages, profileMap]);
 
     // Media Pre-cache
     useEffect(() => {

@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
         devOptions: {
           enabled: false,
         },
-        includeAssets: ['nova-icon.png', 'nova-icon.svg'],
+        includeAssets: ['nova-icon.png', 'nova-icon.svg', 'push-sw.js'],
         manifest: {
           name: 'NovaChat',
           short_name: 'NovaChat',
@@ -53,6 +53,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,ico,png,svg,mp3}'],
+          importScripts: ['/push-sw.js'],
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,

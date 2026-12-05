@@ -13,7 +13,14 @@ function upsertOrderedMessage(list, incoming) {
     );
     if (idx !== -1) {
         const next = [...list];
-        next[idx] = { ...next[idx], ...incoming };
+        next[idx] = {
+            ...next[idx],
+            ...incoming,
+            senderName: incoming.senderName || next[idx].senderName || '',
+            senderPhoto: incoming.senderPhoto !== undefined && incoming.senderPhoto !== null
+                ? incoming.senderPhoto
+                : (next[idx].senderPhoto ?? null),
+        };
         return next;
     }
     return [...list, incoming].sort((a, b) => {
@@ -32,6 +39,8 @@ function hasMessagesDiff(nextList, prevList) {
             a.id !== b?.id ||
             a.status !== b?.status ||
             a.text !== b?.text ||
+            a.senderName !== b?.senderName ||
+            a.senderPhoto !== b?.senderPhoto ||
             a.isEdited !== b?.isEdited ||
             a.isSoftDeleted !== b?.isSoftDeleted ||
             JSON.stringify(a.reactions || {}) !== JSON.stringify(b?.reactions || {})
@@ -57,7 +66,7 @@ export const chatService = {
             try {
                 const { data, error } = await supabase
                     .from('messages')
-                    .select('*')
+                    .select('*, users(id, display_name, avatar_url)')
                     .eq('conversation_id', chatId)
                     .order('created_at', { ascending: false })
                     .limit(50);
@@ -941,7 +950,7 @@ export const chatService = {
 
             let query = supabase
                 .from('messages')
-                .select('*')
+                .select('*, users(id, display_name, avatar_url)')
                 .eq('conversation_id', chatId)
                 .order('created_at', { ascending: false })
                 .limit(limit);
@@ -966,7 +975,7 @@ export const chatService = {
         try {
             let query = supabase
                 .from('messages')
-                .select('*')
+                .select('*, users(id, display_name, avatar_url)')
                 .eq('conversation_id', chatId)
                 .order('created_at', { ascending: false })
                 .limit(limit);
@@ -1148,12 +1157,21 @@ export function formatMessage(row, currentUserId = null) {
     const media = row.media_url || row.mediaUrl || row.fileUrl;
     const textContent = row.content !== undefined ? row.content : (row.text !== undefined ? row.text : '');
 
+    const joinedUser = row.users || null;
+    const resolvedSenderName =
+        joinedUser?.display_name ||
+        (row.sender_name && row.sender_name !== 'User' ? row.sender_name : '') ||
+        (row.senderName && row.senderName !== 'User' ? row.senderName : '') ||
+        '';
+    const resolvedSenderPhoto = joinedUser?.avatar_url ?? row.sender_photo ?? row.senderPhoto ?? null;
+
     return {
         id: row.id,
         clientMessageId: row.client_message_id || row.clientMessageId,
         conversationId: row.conversation_id || row.conversationId,
         senderId: row.sender_id || row.senderId,
-        senderName: row.sender_name || row.senderName || 'User',
+        senderName: resolvedSenderName,
+        senderPhoto: resolvedSenderPhoto,
         text: textContent,
         content: textContent,
         type: msgType,

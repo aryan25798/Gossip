@@ -65,6 +65,7 @@ export interface MessageItem {
     conversationId: string;
     senderId: string;
     senderName?: string;
+    senderPhoto?: string | null;
     text: string;
     content: string;
     type: MessageType;

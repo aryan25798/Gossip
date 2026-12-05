@@ -2,8 +2,16 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { useAuth } from './AuthContext';
 import { supabase } from '../supabase';
 import { soundService } from '../services/SoundService';
+import { notificationService } from '../services/notificationService';
 import CallOverlay from '../components/CallOverlay';
-import { getIceServers, fetchMeteredCredentials, getMediaConstraints } from '../utils/webrtcConfig';
+import {
+    getIceServers,
+    fetchMeteredCredentials,
+    getMediaConstraints,
+    buildVideoConstraints,
+    applySenderQualityParameters,
+    VIDEO_QUALITY_PRESETS,
+} from '../utils/webrtcConfig';
 
 const CallContext = createContext(null);
 
@@ -29,6 +37,38 @@ export function CallProvider({ children }) {
     const [isMuted, setIsMuted] = useState(false);
     const [isVideoEnabled, setIsVideoEnabled] = useState(true);
     const [facingMode, setFacingMode] = useState('user');
+    const [videoQuality, setVideoQuality] = useState('auto');
+    const [actualVideoStats, setActualVideoStats] = useState(null);
+    const [callNotice, setCallNotice] = useState(null);
+    const [canSwitchCamera, setCanSwitchCamera] = useState(true);
+    const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
+
+    const videoQualityRef = useRef('auto');
+    const noticeTimerRef = useRef(null);
+
+    const showCallNotice = useCallback((message) => {
+        setCallNotice(message);
+        if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = setTimeout(() => setCallNotice(null), 5000);
+    }, []);
+
+    const syncLocalTrackStats = useCallback((stream) => {
+        const videoTrack = stream?.getVideoTracks?.()[0];
+        if (!videoTrack || typeof videoTrack.getSettings !== 'function') {
+            setActualVideoStats(null);
+            return null;
+        }
+        const s = videoTrack.getSettings();
+        const stats = {
+            width: s.width || null,
+            height: s.height || null,
+            frameRate: s.frameRate ? Math.round(s.frameRate) : null,
+            deviceId: s.deviceId || null,
+            facingMode: s.facingMode || null,
+        };
+        setActualVideoStats(stats);
+        return stats;
+    }, []);
 
     // WebRTC & Audio/Video Refs
     const pcRef = useRef(null);
@@ -153,9 +193,19 @@ export function CallProvider({ children }) {
         }
 
         bufferedCandidatesRef.current = [];
+        if (noticeTimerRef.current) {
+            clearTimeout(noticeTimerRef.current);
+            noticeTimerRef.current = null;
+        }
         setIsMuted(false);
         setIsVideoEnabled(true);
         setFacingMode('user');
+        setVideoQuality('auto');
+        videoQualityRef.current = 'auto';
+        setActualVideoStats(null);
+        setCallNotice(null);
+        setCanSwitchCamera(true);
+        setIsSwitchingCamera(false);
     }, []);
 
     /**
@@ -362,6 +412,13 @@ export function CallProvider({ children }) {
                 });
 
                 const quality = currentRtt > 400 ? 'poor' : currentRtt > 180 ? 'fair' : 'good';
+                syncLocalTrackStats(localStreamRef.current);
+                if (videoQualityRef.current === 'auto') {
+                    const videoSender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
+                    if (videoSender) {
+                        void applySenderQualityParameters(videoSender, 'auto', quality);
+                    }
+                }
                 setCallState(prev => {
                     if (!prev || prev.status !== 'connected') return prev;
                     return {
@@ -401,8 +458,12 @@ export function CallProvider({ children }) {
         let callType = type === 'audio' ? 'voice' : type;
 
         try {
-            const constraints = getMediaConstraints(callType);
+            const constraints = getMediaConstraints(callType, {
+                quality: videoQualityRef.current,
+                facingMode: 'user',
+            });
             localStream = await navigator.mediaDevices.getUserMedia(constraints);
+            syncLocalTrackStats(localStream);
         } catch (mediaErr) {
             console.warn('[Call] Initial media capture failed:', mediaErr);
             if (callType === 'video') {
@@ -493,6 +554,19 @@ export function CallProvider({ children }) {
                 type: callType,
                 offerSdp: pc.localDescription
             });
+
+            void notificationService.dispatchNotification({
+                targetUserId: targetId,
+                title: `Incoming ${callType === 'video' ? 'video' : 'voice'} call`,
+                body: `${currentUser.displayName || currentUser.email?.split('@')[0] || 'Someone'} is calling you`,
+                type: 'incoming_call',
+                data: {
+                    url: '/calls',
+                    callId,
+                    callType,
+                    dedupeKey: `incoming_call:${callId}`,
+                },
+            });
         } catch (offerErr) {
             console.error('[Call] Failed to create or set local SDP offer:', offerErr);
             endCall('offer_creation_failed');
@@ -506,6 +580,18 @@ export function CallProvider({ children }) {
                 if (dbId) {
                     supabase.from('calls').update({ status: 'missed', duration: 0 }).eq('id', dbId);
                 }
+                void notificationService.dispatchNotification({
+                    targetUserId: targetId,
+                    title: `Missed ${callType === 'video' ? 'video' : 'voice'} call`,
+                    body: `Missed ${callType === 'video' ? 'video' : 'voice'} call from ${currentUser.displayName || currentUser.email?.split('@')[0] || 'Someone'}`,
+                    type: 'missed_call',
+                    data: {
+                        url: '/calls',
+                        callId,
+                        callType,
+                        dedupeKey: `missed_call:${callId}`,
+                    },
+                });
                 endCall('timeout');
             }
         }, 35000);
@@ -534,8 +620,12 @@ export function CallProvider({ children }) {
         // 1. Acquire Local Media
         let localStream;
         try {
-            const constraints = getMediaConstraints(callType);
+            const constraints = getMediaConstraints(callType, {
+                quality: videoQualityRef.current,
+                facingMode: 'user',
+            });
             localStream = await navigator.mediaDevices.getUserMedia(constraints);
+            syncLocalTrackStats(localStream);
         } catch (mediaErr) {
             console.warn('[Call] Media capture on answer failed:', mediaErr);
             if (callType === 'video') {
@@ -629,43 +719,214 @@ export function CallProvider({ children }) {
     }, [isVideoEnabled]);
 
     /**
-     * Flip Camera between Front ('user') and Rear ('environment') on Mobile
+     * Flip Camera between Front ('user') and Rear ('environment') cleanly without dropping audio or call
      */
     const switchCamera = useCallback(async () => {
-        if (!localStreamRef.current || !pcRef.current) return;
+        if (!localStreamRef.current || !pcRef.current || isSwitchingCamera) return;
         const currentTrack = localStreamRef.current.getVideoTracks()[0];
-        if (!currentTrack) return;
+        if (!currentTrack) {
+            showCallNotice('No active video track to switch.');
+            return;
+        }
 
+        const prevSettings = typeof currentTrack.getSettings === 'function' ? currentTrack.getSettings() : {};
+        const prevDeviceId = prevSettings.deviceId || null;
         const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+        setIsSwitchingCamera(true);
 
+        let videoInputs = [];
         try {
-            const newStream = await navigator.mediaDevices.getUserMedia({
-                audio: false,
-                video: { facingMode: { exact: nextFacing } }
-            });
-            const newTrack = newStream.getVideoTracks()[0];
-
-            // Replace track in RTCPeerConnection sender
-            const senders = pcRef.current.getSenders();
-            const videoSender = senders.find(s => s.track && s.track.kind === 'video');
-            if (videoSender) {
-                await videoSender.replaceTrack(newTrack);
+            if (navigator.mediaDevices?.enumerateDevices) {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                videoInputs = devices.filter(d => d.kind === 'videoinput');
+                if (videoInputs.length === 1 && !prevSettings.facingMode) {
+                    setCanSwitchCamera(false);
+                }
             }
+        } catch {
+            // Permission or enumeration restriction — continue with ideal facingMode
+        }
 
-            // Replace in local stream
+        // Release active camera first on mobile so single-pipeline camera hardware can open the other lens
+        try {
             localStreamRef.current.removeTrack(currentTrack);
             currentTrack.stop();
-            localStreamRef.current.addTrack(newTrack);
+        } catch {
+            // ignore
+        }
 
+        let newStream = null;
+        let lastErr = null;
+
+        try {
+            // Strategy 1: Prefer non-brittle ideal facingMode with active quality preset
+            const idealConstraints = buildVideoConstraints({
+                quality: videoQualityRef.current,
+                facingMode: nextFacing,
+                networkQuality: currentCallStateRef.current?.networkQuality || 'good',
+            });
+            newStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: idealConstraints });
+            const candidateTrack = newStream.getVideoTracks()[0];
+            const candidateSettings = typeof candidateTrack?.getSettings === 'function' ? candidateTrack.getSettings() : {};
+
+            // If browser ignored facingMode and picked the same deviceId while multiple cameras exist, switch by deviceId
+            if (
+                prevDeviceId &&
+                candidateSettings.deviceId === prevDeviceId &&
+                videoInputs.length > 1
+            ) {
+                const currentIdx = videoInputs.findIndex(d => d.deviceId === prevDeviceId);
+                const altDevice = videoInputs[(currentIdx + 1) % videoInputs.length];
+                if (altDevice?.deviceId) {
+                    newStream.getTracks().forEach(t => t.stop());
+                    const byIdConstraints = buildVideoConstraints({
+                        quality: videoQualityRef.current,
+                        deviceId: altDevice.deviceId,
+                        networkQuality: currentCallStateRef.current?.networkQuality || 'good',
+                    });
+                    newStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: byIdConstraints });
+                }
+            }
+        } catch (err) {
+            lastErr = err;
+            // Strategy 2: Fallback to explicit alternate deviceId if multiple cameras exist
+            if (videoInputs.length > 1 && prevDeviceId) {
+                const currentIdx = videoInputs.findIndex(d => d.deviceId === prevDeviceId);
+                const altDevice = videoInputs[(currentIdx + 1) % videoInputs.length];
+                if (altDevice?.deviceId) {
+                    try {
+                        newStream = await navigator.mediaDevices.getUserMedia({
+                            audio: false,
+                            video: buildVideoConstraints({
+                                quality: videoQualityRef.current,
+                                deviceId: altDevice.deviceId,
+                            }),
+                        });
+                        lastErr = null;
+                    } catch (fallbackErr) {
+                        lastErr = fallbackErr;
+                    }
+                }
+            }
+        }
+
+        try {
+            if (!newStream) {
+                // Recover previous camera so user never gets stuck on a black screen
+                try {
+                    const recoverStream = await navigator.mediaDevices.getUserMedia({
+                        audio: false,
+                        video: buildVideoConstraints({
+                            quality: videoQualityRef.current,
+                            facingMode,
+                            deviceId: prevDeviceId,
+                        }),
+                    });
+                    const recoveredTrack = recoverStream.getVideoTracks()[0];
+                    if (recoveredTrack) {
+                        recoveredTrack.enabled = isVideoEnabled;
+                        localStreamRef.current.addTrack(recoveredTrack);
+                        const videoSender = pcRef.current.getSenders().find(s => !s.track || s.track.kind === 'video');
+                        if (videoSender) await videoSender.replaceTrack(recoveredTrack);
+                        if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+                        syncLocalTrackStats(localStreamRef.current);
+                    }
+                } catch {
+                    // ignore recovery failure
+                }
+
+                const errName = lastErr?.name || '';
+                if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+                    showCallNotice('Camera permission denied. Allow camera access to switch.');
+                } else if (errName === 'NotReadableError' || errName === 'AbortError') {
+                    showCallNotice('Camera is busy in another app.');
+                } else {
+                    showCallNotice('Could not switch camera (device may have only one camera).');
+                }
+                return;
+            }
+
+            const newTrack = newStream.getVideoTracks()[0];
+            if (!newTrack) {
+                showCallNotice('Replacement camera stream had no video track.');
+                return;
+            }
+            newTrack.enabled = isVideoEnabled;
+
+            const senders = pcRef.current.getSenders();
+            const videoSender = senders.find(s => (s.track && s.track.kind === 'video') || !s.track);
+            if (videoSender) {
+                await videoSender.replaceTrack(newTrack);
+                await applySenderQualityParameters(
+                    videoSender,
+                    videoQualityRef.current,
+                    currentCallStateRef.current?.networkQuality || 'good'
+                );
+            }
+
+            localStreamRef.current.addTrack(newTrack);
             if (localVideoRef.current) {
                 localVideoRef.current.srcObject = localStreamRef.current;
             }
 
-            setFacingMode(nextFacing);
-        } catch (err) {
-            console.warn('[Call] Camera switch failed (single camera device or unsupported facing mode):', err);
+            const updatedStats = syncLocalTrackStats(localStreamRef.current);
+            if (prevDeviceId && updatedStats?.deviceId === prevDeviceId && videoInputs.length <= 1) {
+                showCallNotice('Only one camera is available on this device.');
+            } else {
+                setFacingMode(nextFacing);
+            }
+        } finally {
+            setIsSwitchingCamera(false);
         }
-    }, [facingMode]);
+    }, [facingMode, isSwitchingCamera, isVideoEnabled, showCallNotice, syncLocalTrackStats]);
+
+    /**
+     * Dynamically adjust video call quality (Auto, 480p, 720p, 1080p, 1080p 60fps) without dropping the call
+     */
+    const changeVideoQuality = useCallback(async (presetId) => {
+        const preset = VIDEO_QUALITY_PRESETS[presetId] || VIDEO_QUALITY_PRESETS.auto;
+        setVideoQuality(preset.id);
+        videoQualityRef.current = preset.id;
+
+        const stream = localStreamRef.current;
+        const pc = pcRef.current;
+        if (!stream || !pc) return;
+
+        const currentTrack = stream.getVideoTracks()[0];
+        if (!currentTrack) return;
+
+        const netQuality = currentCallStateRef.current?.networkQuality || 'good';
+        const targetConstraints = buildVideoConstraints({
+            quality: preset.id,
+            facingMode,
+            networkQuality: netQuality,
+        });
+
+        try {
+            if (typeof currentTrack.applyConstraints === 'function') {
+                await currentTrack.applyConstraints(targetConstraints);
+            }
+            const videoSender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
+            if (videoSender) {
+                await applySenderQualityParameters(videoSender, preset.id, netQuality);
+            }
+
+            const negotiated = syncLocalTrackStats(stream);
+            if (
+                negotiated?.height &&
+                preset.id !== 'auto' &&
+                (negotiated.height < preset.height * 0.85 ||
+                    (preset.frameRate >= 60 && negotiated.frameRate && negotiated.frameRate < 45))
+            ) {
+                showCallNotice(
+                    `${preset.shortLabel} target fell back to ${negotiated.width || '?'}×${negotiated.height}${negotiated.frameRate ? ` @ ${negotiated.frameRate}fps` : ''} due to hardware/network limits.`
+                );
+            }
+        } catch (err) {
+            console.warn('[Call] Quality change warning:', err);
+            showCallNotice(`Unable to lock ${preset.shortLabel}; keeping best supported video quality.`);
+        }
+    }, [facingMode, showCallNotice, syncLocalTrackStats]);
 
     /**
      * Supabase Realtime Signaling Listener for Current User
@@ -854,7 +1115,13 @@ export function CallProvider({ children }) {
         setIsVideoEnabled,
         toggleMute,
         toggleVideo,
-        switchCamera
+        switchCamera,
+        videoQuality,
+        changeVideoQuality,
+        actualVideoStats,
+        callNotice,
+        canSwitchCamera,
+        isSwitchingCamera,
     }), [
         callState,
         startCall,
@@ -865,7 +1132,13 @@ export function CallProvider({ children }) {
         isVideoEnabled,
         toggleMute,
         toggleVideo,
-        switchCamera
+        switchCamera,
+        videoQuality,
+        changeVideoQuality,
+        actualVideoStats,
+        callNotice,
+        canSwitchCamera,
+        isSwitchingCamera,
     ]);
 
     return (
@@ -894,6 +1167,12 @@ export function CallProvider({ children }) {
                     onSwitchCamera={switchCamera}
                     isMuted={isMuted}
                     isVideoEnabled={isVideoEnabled}
+                    videoQuality={videoQuality}
+                    onChangeVideoQuality={changeVideoQuality}
+                    actualVideoStats={actualVideoStats}
+                    callNotice={callNotice}
+                    canSwitchCamera={canSwitchCamera}
+                    isSwitchingCamera={isSwitchingCamera}
                 />
             )}
         </CallContext.Provider>

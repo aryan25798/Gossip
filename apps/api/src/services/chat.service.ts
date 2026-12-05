@@ -1,8 +1,9 @@
 import type { MessageItem } from '@gossip/shared';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../plugins/errorHandler.js';
 import type { ChatsRepository } from '../repositories/chats.repo.js';
+import type { PushService } from './push.service.js';
 
-export function createChatService(chatsRepo: ChatsRepository) {
+export function createChatService(chatsRepo: ChatsRepository, pushService?: PushService) {
     async function assertMember(conversationId: string, userId: string) {
         const role = await chatsRepo.getParticipantRole(conversationId, userId);
         if (!role) {
@@ -86,6 +87,39 @@ export function createChatService(chatsRepo: ChatsRepository) {
                 replyTo: input.replyTo,
                 replyToId: input.replyToId,
             });
+
+            if (!deduplicated && pushService) {
+                const recipients = participantIds.filter((uid) => uid !== input.userId);
+                if (recipients.length > 0) {
+                    const senderLabel = message.senderName || 'New message';
+                    const preview =
+                        message.text?.trim() ||
+                        (message.type === 'image'
+                            ? 'Sent a photo'
+                            : message.type === 'video'
+                            ? 'Sent a video'
+                            : message.type === 'audio'
+                            ? 'Sent an audio message'
+                            : 'Sent an attachment');
+                    void pushService
+                        .notifyUsers({
+                            recipientIds: recipients,
+                            actorId: input.userId,
+                            title: senderLabel,
+                            body: preview.slice(0, 140),
+                            type: 'new_message',
+                            data: {
+                                url: `/c/${input.conversationId}`,
+                                chatId: input.conversationId,
+                                messageId: message.id,
+                                dedupeKey: `msg:${message.id}`,
+                            },
+                        })
+                        .catch((err) => {
+                            console.warn('[ChatService] Push dispatch failed:', err instanceof Error ? err.message : err);
+                        });
+                }
+            }
 
             return { message, deduplicated, participantIds };
         },

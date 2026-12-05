@@ -16,6 +16,12 @@ const CallOverlay = ({
     onSwitchCamera,
     isMuted,
     isVideoEnabled,
+    videoQuality = 'auto',
+    onChangeVideoQuality,
+    actualVideoStats,
+    callNotice,
+    canSwitchCamera = true,
+    isSwitchingCamera = false,
 }) => {
     if (!callState) return null;
 
@@ -71,6 +77,12 @@ const CallOverlay = ({
                 activeLocalStream={callState.activeLocalStream}
                 activeRemoteStream={callState.activeRemoteStream}
                 networkQuality={callState.networkQuality || 'good'}
+                videoQuality={videoQuality}
+                onChangeVideoQuality={onChangeVideoQuality}
+                actualVideoStats={actualVideoStats}
+                callNotice={callNotice}
+                canSwitchCamera={canSwitchCamera}
+                isSwitchingCamera={isSwitchingCamera}
             />
         );
     }

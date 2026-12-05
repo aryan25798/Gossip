@@ -17,6 +17,7 @@ import { createMediaService } from './services/media.service.js';
 import { createUserService } from './services/user.service.js';
 import { createChatService } from './services/chat.service.js';
 import { createAdminService } from './services/admin.service.js';
+import { createPushService, type SendWebPushFn } from './services/push.service.js';
 
 import { createHealthController } from './controllers/health.controller.js';
 import { registerV1Routes } from './routes/v1/index.js';
@@ -27,6 +28,7 @@ export interface BuildAppOptions {
     supabase?: SupabaseBackend;
     fetchFn?: typeof fetch;
     enableWebSocket?: boolean;
+    sendWebPush?: SendWebPushFn;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -43,6 +45,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
                     'req.headers.cookie',
                     'req.headers["x-api-key"]',
                     '*.apiKey',
+                    '*.privateKey',
                     '*.token',
                     '*.password',
                     '*.secret',
@@ -78,7 +81,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         maxUploadBytes: appConfig.maxUploadBytes,
     });
     const userService = createUserService(usersRepo);
-    const chatService = createChatService(chatsRepo);
+    const pushService = createPushService({
+        config: appConfig,
+        notificationsRepo,
+        sendWebPush: options.sendWebPush,
+    });
+    const chatService = createChatService(chatsRepo, pushService);
     const adminService = createAdminService(adminRepo, supabase);
 
     // Root Liveness Probe (matches Dockerfile / Render / Koyeb health checks)
@@ -111,6 +119,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
                 userService,
                 chatService,
                 adminService,
+                pushService,
                 notificationsRepo,
                 statusesRepo,
                 usersRepo,

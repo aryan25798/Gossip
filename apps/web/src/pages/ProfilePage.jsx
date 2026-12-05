@@ -6,6 +6,7 @@ import { BsCamera, BsCheck } from "react-icons/bs";
 import { IoArrowBack } from "react-icons/io5";
 import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { useNotification } from "../contexts/NotificationContext";
 import { supabase } from "../supabase";
 import { uploadProfilePhoto } from "../services/authService";
 import { getLocationConsent, setLocationConsent } from "../utils/locationConsent";
@@ -13,6 +14,14 @@ import { toast } from "react-hot-toast";
 
 const ProfilePage = () => {
     const { currentUser, updateProfileState, refreshUserProfile } = useAuth();
+    const {
+        pushSupported,
+        permissionState,
+        pushSubscribed,
+        enablePushNotifications,
+        disablePushNotifications,
+    } = useNotification();
+    const [pushMessage, setPushMessage] = useState("");
     const currentUserId = currentUser?.uid || currentUser?.id;
     const [name, setName] = useState(currentUser?.displayName || "");
     const [about, setAbout] = useState(currentUser?.aboutStatus || currentUser?.about || "Hey there! I am using NovaChat.");
@@ -179,6 +188,45 @@ const ProfilePage = () => {
                             </>
                         )}
                     </Button>
+                </div>
+
+                {/* Push & Browser Notifications Card */}
+                <div className="bg-surface p-6 rounded-2xl border border-border flex items-center justify-between gap-4">
+                    <div className="flex flex-col gap-1">
+                        <h2 className="text-sm font-bold text-text-1 uppercase tracking-wider">Push Notifications</h2>
+                        <p className="text-xs text-text-2">
+                            {!pushSupported
+                                ? "Push notifications are not supported in this browser."
+                                : permissionState === "denied"
+                                ? "Notifications are blocked in your browser settings. Re-enable them in site settings."
+                                : pushSubscribed
+                                ? "Push notifications are active for messages, calls, and friend requests."
+                                : "Enable browser push alerts when Gossip is closed or in the background."}
+                        </p>
+                        {pushMessage && <p className="text-xs text-primary mt-1">{pushMessage}</p>}
+                    </div>
+                    {pushSupported && permissionState !== "denied" && (
+                        <Button
+                            type="button"
+                            variant={pushSubscribed ? "outline" : "default"}
+                            onClick={async () => {
+                                setPushMessage("");
+                                if (pushSubscribed) {
+                                    await disablePushNotifications();
+                                    setPushMessage("Push notifications disabled.");
+                                } else {
+                                    const res = await enablePushNotifications();
+                                    setPushMessage(
+                                        res.ok
+                                            ? "Push notifications enabled."
+                                            : res.reason || "Could not enable push notifications."
+                                    );
+                                }
+                            }}
+                        >
+                            {pushSubscribed ? "Disable" : "Enable"}
+                        </Button>
+                    )}
                 </div>
 
                 {/* Privacy & Location Consent Card */}

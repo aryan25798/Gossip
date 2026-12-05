@@ -92,6 +92,21 @@ const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onRep
     const uniqueReactions = [...new Set(Object.values(message.reactions || {}))].slice(0, 3);
     const reactionCount = Object.keys(message.reactions || {}).length;
 
+    const participantProfile = message.senderId ? chat?.participantInfo?.[message.senderId] : null;
+    const peerFallback = (chat?.otherUser?.uid === message.senderId || chat?.otherUser?.id === message.senderId)
+        ? chat.otherUser
+        : null;
+    const resolvedSenderName =
+        (message.senderName && message.senderName !== 'User' ? message.senderName : '') ||
+        participantProfile?.displayName ||
+        peerFallback?.displayName ||
+        'Unknown User';
+    const resolvedSenderPhoto =
+        message.senderPhoto ||
+        participantProfile?.photoURL ||
+        peerFallback?.photoURL ||
+        null;
+
     return (
         <div
             id={`msg-${message.id}`}
@@ -104,7 +119,11 @@ const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onRep
             <div className={cn("flex w-full group/row", isOwn ? "justify-end" : "justify-start items-end")}>
                 {!isOwn && !chat?.isPrivate && message.senderId !== GEMINI_BOT_ID && showTail && (
                     <div className="mr-2 mb-1 shrink-0">
-                        <Avatar src={message.senderPhoto || `https://api.dicebear.com/7.x/avataaars/svg?seed=${message.senderId}`} size="sm" />
+                        <Avatar
+                            src={resolvedSenderPhoto}
+                            alt={resolvedSenderName}
+                            size="sm"
+                        />
                     </div>
                 )}
 
@@ -209,7 +228,7 @@ const Message = memo(({ message, chat, isOwn, onDelete, onEdit, onForward, onRep
                     {/* Message Bubble Content */}
                     <div className="flex flex-col">
                         {!isOwn && message.senderId !== GEMINI_BOT_ID && !chat?.isPrivate && (
-                            <div className="text-[12px] font-bold text-primary mb-1 tracking-tight px-1">{message.senderName}</div>
+                            <div className="text-[12px] font-bold text-primary mb-1 tracking-tight px-1">{resolvedSenderName}</div>
                         )}
 
                         {message.type === 'call_log' ? (

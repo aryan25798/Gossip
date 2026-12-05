@@ -101,6 +101,116 @@ export const getIceConfigSummary = () => {
     };
 };
 
+export const VIDEO_QUALITY_PRESETS = {
+    auto: {
+        id: 'auto',
+        label: 'Auto (Adaptive)',
+        shortLabel: 'Auto',
+        width: 1280,
+        height: 720,
+        frameRate: 30,
+        maxBitrate: 1_500_000,
+    },
+    '480p': {
+        id: '480p',
+        label: 'Standard (480p)',
+        shortLabel: '480p',
+        width: 854,
+        height: 480,
+        frameRate: 30,
+        maxBitrate: 700_000,
+    },
+    '720p': {
+        id: '720p',
+        label: 'HD (720p)',
+        shortLabel: '720p',
+        width: 1280,
+        height: 720,
+        frameRate: 30,
+        maxBitrate: 1_500_000,
+    },
+    '1080p': {
+        id: '1080p',
+        label: 'Full HD (1080p)',
+        shortLabel: '1080p',
+        width: 1920,
+        height: 1080,
+        frameRate: 30,
+        maxBitrate: 3_000_000,
+    },
+    '1080p60': {
+        id: '1080p60',
+        label: 'Ultra / 1080p 60fps',
+        shortLabel: '1080p60',
+        width: 1920,
+        height: 1080,
+        frameRate: 60,
+        maxBitrate: 4_500_000,
+    },
+};
+
+export function resolveEffectiveQualityPreset(presetId = 'auto', networkQuality = 'good') {
+    const requested = VIDEO_QUALITY_PRESETS[presetId] || VIDEO_QUALITY_PRESETS.auto;
+    if (requested.id !== 'auto') {
+        if (networkQuality === 'poor') {
+            return {
+                ...requested,
+                maxBitrate: Math.min(requested.maxBitrate, 750_000),
+                frameRate: Math.min(requested.frameRate, 24),
+            };
+        }
+        return requested;
+    }
+
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    const effectiveType = nav?.connection?.effectiveType || '4g';
+    const lowMemory = typeof nav?.deviceMemory === 'number' && nav.deviceMemory <= 2;
+
+    if (networkQuality === 'poor' || effectiveType === '2g' || effectiveType === 'slow-2g' || effectiveType === '3g') {
+        return { ...VIDEO_QUALITY_PRESETS['480p'], id: 'auto', shortLabel: 'Auto (480p)', frameRate: 24, maxBitrate: 550_000 };
+    }
+    if (networkQuality === 'fair' || lowMemory) {
+        return { ...VIDEO_QUALITY_PRESETS['720p'], id: 'auto', shortLabel: 'Auto (720p)', frameRate: 24, maxBitrate: 1_100_000 };
+    }
+    return { ...VIDEO_QUALITY_PRESETS['720p'], id: 'auto', shortLabel: 'Auto (720p)', frameRate: 30, maxBitrate: 1_500_000 };
+}
+
+export function buildVideoConstraints({ quality = 'auto', facingMode = 'user', deviceId = null, networkQuality = 'good' } = {}) {
+    const target = resolveEffectiveQualityPreset(quality, networkQuality);
+    const constraints = {
+        width: { ideal: target.width },
+        height: { ideal: target.height },
+        frameRate: { ideal: target.frameRate, max: target.frameRate },
+    };
+    if (deviceId) {
+        constraints.deviceId = { exact: deviceId };
+    } else if (facingMode) {
+        constraints.facingMode = { ideal: facingMode };
+    }
+    return constraints;
+}
+
+export async function applySenderQualityParameters(sender, quality = 'auto', networkQuality = 'good') {
+    if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
+        return false;
+    }
+    try {
+        const target = resolveEffectiveQualityPreset(quality, networkQuality);
+        const params = sender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) {
+            params.encodings = [{}];
+        }
+        params.encodings[0].maxBitrate = target.maxBitrate;
+        params.encodings[0].maxFramerate = target.frameRate;
+        params.degradationPreference = 'balanced';
+        await sender.setParameters(params);
+        return true;
+    } catch (err) {
+        console.warn('[WebRTC] setParameters skipped or unsupported:', err?.message || err);
+        return false;
+    }
+}
+
 /**
  * WhatsApp-Grade WebRTC Audio & Video Media Constraints
  */
@@ -115,11 +225,11 @@ export const getMediaConstraints = (type = 'video', options = {}) => {
             sampleRate: 48000,
             channelCount: 2
         },
-        video: isVideo ? {
+        video: isVideo ? buildVideoConstraints({
+            quality: options.quality || 'auto',
             facingMode: options.facingMode || 'user',
-            width: { ideal: 1280, max: 1920 },
-            height: { ideal: 720, max: 1080 },
-            frameRate: { ideal: 30, max: 30 }
-        } : false
+            deviceId: options.deviceId || null,
+            networkQuality: options.networkQuality || 'good',
+        }) : false
     };
 };
