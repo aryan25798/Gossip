@@ -221,10 +221,10 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
                         <FaFileAlt size={20} />
                     </div>
                     <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate text-gray-800 dark:text-gray-100">
+                        <p className={cn("text-sm font-medium truncate", _isOwn ? "text-white" : "text-text-1")}>
                             {message.fileName || "Document"}
                         </p>
-                        <p className="text-[10px] text-gray-500 uppercase font-bold tracking-wider">
+                        <p className={cn("text-[10px] uppercase font-bold tracking-wider", _isOwn ? "text-white/75" : "text-text-2")}>
                             {message.fileType?.split('/')[1] || 'FILE'} • {message.fileSize ? `${(message.fileSize / 1024).toFixed(0)} KB` : ''}
                         </p>
                     </div>
@@ -234,7 +234,8 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
             {/* TEXT CAPTION / CONTENT */}
             {message.text && !shouldHideText(message.text) && (
                 <p className={cn(
-                    "text-gray-900 dark:text-[#e9edef] leading-[19px] break-words whitespace-pre-wrap px-1 pt-0.5",
+                    "leading-[19.5px] break-words whitespace-pre-wrap px-1 pt-0.5",
+                    _isOwn ? "text-white" : "text-text-1",
                     hasMedia ? "mt-1" : ""
                 )}>
                     {message.text}

@@ -36,57 +36,56 @@ export default function OutgoingCall({ callState, onEnd }) {
                     </button>
                 </div>
                 <div className="call-type-label-v8">
-                    WhatsApp {type === 'video' ? 'video' : 'audio'} call
+                    Gossip {type === 'video' ? 'video' : 'audio'} call
                 </div>
             </div>
 
             <style>{`
                 .outgoing-call-v8 {
                     position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-                    background: #111b21;
+                    background: radial-gradient(circle at 20% 20%, rgba(16, 185, 129, 0.16), transparent 45%),
+                                radial-gradient(circle at 80% 80%, rgba(14, 165, 233, 0.16), transparent 45%),
+                                #070b14;
                     display: flex; flex-direction: column; justify-content: space-between;
                     padding: 60px 20px 60px;
                     color: white; z-index: 99999;
-                    font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+                    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
                 }
 
                 .call-info-v8 {
-                    display: flex; flex-direction: column; align-items: center; gap: 20px;
+                    display: flex; flex-direction: column; align-items: center; gap: 18px;
                 }
 
                 .secure-badge-v8 {
-                    font-size: 11px; color: #8696a0;
+                    font-size: 11px; color: rgba(255,255,255,0.68);
                     display: flex; align-items: center; gap: 6px;
-                    letter-spacing: 0.5px;
+                    letter-spacing: 0.8px; font-weight: 600;
                 }
 
                 .avatar-container-v8 {
                     width: 140px; height: 140px;
                     margin: 20px 0;
+                    display: flex; align-items: center; justify-content: center;
                 }
 
-                .avatar-v8 {
-                    width: 100%; height: 100%; border-radius: 50%;
-                    object-fit: cover; border: 1px solid rgba(255,255,255,0.1);
-                }
+                .caller-name-v8 { font-size: 32px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
+                .call-status-v8 { font-size: 16px; color: #34d399; margin: 0; font-weight: 500; }
 
-                .caller-name-v8 { font-size: 32px; font-weight: 300; margin: 0; }
-                .call-status-v8 { font-size: 16px; color: #8696a0; margin: 0; }
-
-                .actions-footer-v8 { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 30px; }
+                .actions-footer-v8 { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 28px; }
 
                 .main-actions-v8 { display: flex; justify-content: center; width: 100%; }
 
                 .end-btn-v8 {
-                    width: 68px; height: 68px; border-radius: 50%; border: none;
-                    background: #f15c6d; color: white;
+                    width: 68px; height: 68px; border-radius: 24px; border: none;
+                    background: linear-gradient(135deg, #f43f5e, #e11d48); color: white;
                     display: flex; align-items: center; justify-content: center;
                     font-size: 24px; cursor: pointer;
-                    box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+                    box-shadow: 0 12px 30px rgba(225, 29, 72, 0.4);
+                    transition: transform 0.2s ease, filter 0.2s ease;
                 }
-                .end-btn-v8:active { transform: scale(0.9); }
+                .end-btn-v8:active { transform: scale(0.92); }
 
-                .call-type-label-v8 { font-size: 13px; color: #8696a0; }
+                .call-type-label-v8 { font-size: 13px; color: rgba(255,255,255,0.65); }
             `}</style>
         </motion.div>
     );

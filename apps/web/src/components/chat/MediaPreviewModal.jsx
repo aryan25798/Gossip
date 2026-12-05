@@ -44,7 +44,7 @@ export default function MediaPreviewModal({ file, onSend, onClose }) {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[200] bg-[#0b141a] flex flex-col items-center justify-center p-4 md:p-8 backdrop-blur-md"
+                className="fixed inset-0 z-[200] bg-[#070b14]/95 flex flex-col items-center justify-center p-4 md:p-8 backdrop-blur-xl"
             >
                 {/* Header */}
                 <div className="absolute top-0 left-0 right-0 p-4 md:p-6 flex justify-between items-center bg-gradient-to-b from-black/50 to-transparent z-10">

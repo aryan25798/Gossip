@@ -57,11 +57,11 @@ export default function AiAssistantModal({ onClose }) {
             <div className="w-full max-w-lg rounded-2xl bg-surface-elevated border border-border/50 shadow-2xl overflow-hidden flex flex-col max-h-[80vh]">
                 <div className="px-5 py-4 border-b border-border/50 flex items-center justify-between bg-surface">
                     <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-primary/15 text-primary flex items-center justify-center">
+                        <div className="w-9 h-9 rounded-2xl gossip-brand-gradient text-white flex items-center justify-center shadow-liquid">
                             <FaRobot />
                         </div>
                         <div>
-                            <h3 className="font-semibold text-text-1 text-base">Nova AI Assistant</h3>
+                            <h3 className="font-semibold text-text-1 text-base">Gossip AI Assistant</h3>
                             <p className="text-xs text-text-2">
                                 {status.loading
                                     ? 'Checking configuration...'

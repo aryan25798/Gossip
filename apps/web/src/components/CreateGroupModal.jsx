@@ -167,14 +167,13 @@ export default function CreateGroupModal({ onClose }) {
                 </div>
 
                 {/* Footer */}
-                <div className="p-4 border-t border-border bg-surface-elevated flex justify-end gap-2">
+                <div className="p-4 border-t border-border/50 glass flex justify-end gap-2">
                     <Button variant="ghost" onClick={onClose}>
                         Cancel
                     </Button>
                     <Button
                         onClick={createGroup}
                         disabled={!groupName.trim() || selectedUsers.length === 0}
-                        className="bg-primary hover:bg-primary/90 text-white"
                     >
                         Create Group
                     </Button>

@@ -7,21 +7,20 @@ const Avatar = React.forwardRef(({ className, src, alt, fallback, size = "md", .
         sm: "h-8 w-8 text-[11px]",
         md: "h-11 w-11 text-[13px]",
         lg: "h-14 w-14 text-[15px]",
-        xl: "h-20 w-20 text-[18px]",
-        "2xl": "h-32 w-32 text-[24px]",
-        "3xl": "h-40 w-40 text-[32px]",
+        xl: "h-20 w-20 text-[20px]",
+        "2xl": "h-32 w-32 text-[28px]",
+        "3xl": "h-40 w-40 text-[34px]",
     };
 
     const [failedSrc, setFailedSrc] = useState(null);
     const hasError = Boolean(src) && failedSrc === src;
-
-    const initial = (alt || fallback || "U").trim().charAt(0).toUpperCase();
+    const initial = (alt || fallback || "G").trim().charAt(0).toUpperCase();
 
     return (
         <div
             ref={ref}
             className={cn(
-                "relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-elevated border border-border/50 shadow-sm select-none",
+                "relative flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-elevated border border-white/60 dark:border-white/15 shadow-sm select-none",
                 sizes[size] || sizes.md,
                 className
             )}
@@ -38,7 +37,7 @@ const Avatar = React.forwardRef(({ className, src, alt, fallback, size = "md", .
                     onError={() => setFailedSrc(src)}
                 />
             ) : (
-                <div className="flex h-full w-full items-center justify-center bg-gradient-to-tr from-primary/20 to-primary/40 text-primary font-bold">
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-teal-400/25 via-cyan-500/20 to-blue-500/30 text-primary font-bold">
                     {initial}
                 </div>
             )}

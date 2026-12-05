@@ -584,11 +584,11 @@ export default function ChatWindow({ chat, setChat }) {
                     onClick={() => !forwarding && setForwardTarget(null)}
                 >
                     <div
-                        className="w-full max-w-md rounded-2xl bg-surface-elevated border border-border/50 shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+                        className="w-full max-w-md rounded-3xl liquid-card overflow-hidden flex flex-col max-h-[75vh]"
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between bg-surface">
-                            <h3 className="font-semibold text-text-1 text-base">Forward message to</h3>
+                        <div className="px-5 py-3.5 border-b border-border/40 flex items-center justify-between glass">
+                            <h3 className="font-bold text-text-1 text-base">Forward message to</h3>
                             <Button
                                 variant="ghost"
                                 size="icon"

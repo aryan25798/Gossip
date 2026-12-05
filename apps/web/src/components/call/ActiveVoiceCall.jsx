@@ -88,46 +88,51 @@ export default function ActiveVoiceCall({
             <style>{`
                 .active-voice-call-v10 {
                     position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-                    background: #111b21; z-index: 99999;
+                    background: radial-gradient(circle at 20% 15%, rgba(16, 185, 129, 0.18), transparent 45%),
+                                radial-gradient(circle at 80% 85%, rgba(14, 165, 233, 0.18), transparent 45%),
+                                #070b14;
+                    z-index: 99999;
                     display: flex; flex-direction: column;
                     align-items: center; justify-content: space-between;
-                    padding: 60px 20px; color: white;
-                    font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+                    padding: 56px 20px; color: white;
+                    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
                 }
 
                 .voice-header-v10 { text-align: center; }
-                .secure-tag-v10 { font-size: 10px; color: #8696a0; letter-spacing: 1px; }
-                .user-name-v10 { font-size: 32px; font-weight: 300; margin: 10px 0 5px; }
-                .duration-v10 { font-size: 16px; color: #8696a0; }
+                .secure-tag-v10 { font-size: 10px; color: rgba(255,255,255,0.65); letter-spacing: 1.5px; font-weight: 600; }
+                .user-name-v10 { font-size: 32px; font-weight: 600; margin: 10px 0 5px; letter-spacing: -0.02em; }
+                .duration-v10 { font-size: 16px; color: #34d399; font-weight: 500; }
 
                 .voice-avatar-v10 { 
                     flex: 1; display: flex; align-items: center; justify-content: center;
                 }
                 .avatar-ripple-v10 {
-                    width: 180px; height: 180px; border-radius: 50%;
-                    overflow: hidden; border: 4px solid rgba(255,255,255,0.05);
-                    box-shadow: 0 0 0 20px rgba(255,255,255,0.02);
+                    width: 176px; height: 176px; border-radius: 50%;
+                    overflow: hidden; border: 3px solid rgba(255,255,255,0.18);
+                    box-shadow: 0 0 0 18px rgba(16, 185, 129, 0.08), 0 24px 60px rgba(0,0,0,0.5);
                 }
                 .avatar-ripple-v10 img { width: 100%; height: 100%; object-fit: cover; }
 
                 .voice-footer-v10 { width: 100%; text-align: center; }
-                .connection-status-v10 { font-size: 14px; color: #8696a0; margin-bottom: 40px; }
+                .connection-status-v10 { font-size: 14px; color: rgba(255,255,255,0.7); margin-bottom: 32px; }
 
                 .voice-controls-v10 {
-                    display: flex; gap: 40px; justify-content: center; align-items: center;
-                    background: rgba(30, 36, 40, 0.9);
-                    padding: 20px 40px; border-radius: 50px;
-                    backdrop-filter: blur(10px);
+                    display: inline-flex; gap: 28px; justify-content: center; align-items: center;
+                    background: rgba(15, 23, 42, 0.72);
+                    border: 1px solid rgba(255, 255, 255, 0.14);
+                    padding: 16px 32px; border-radius: 32px;
+                    backdrop-filter: blur(22px);
+                    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
                 }
                 .voice-btn-v10 {
-                    width: 50px; height: 50px; border-radius: 50%; border: none;
-                    background: none; color: white; font-size: 20px;
+                    width: 52px; height: 52px; border-radius: 18px; border: none;
+                    background: rgba(255,255,255,0.08); color: white; font-size: 20px;
                     cursor: pointer; display: flex; align-items: center; justify-content: center;
                     transition: all 0.2s;
                 }
-                .voice-btn-v10.active-v10 { background: white; color: black; }
-                .voice-btn-v10.end-v10 { background: #f15c6d; width: 60px; height: 60px; font-size: 24px; }
-                .voice-btn-v10.end-v10:hover { background: #d94452; }
+                .voice-btn-v10.active-v10 { background: white; color: #070b14; }
+                .voice-btn-v10.end-v10 { background: linear-gradient(135deg, #f43f5e, #e11d48); width: 60px; height: 60px; border-radius: 22px; font-size: 22px; }
+                .voice-btn-v10.end-v10:hover { filter: brightness(1.1); }
                 
                 .hidden { display: none; }
             `}</style>
