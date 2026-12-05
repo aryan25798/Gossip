@@ -184,21 +184,23 @@ export const replyToStatus = async (currentUser, targetUser, status, text) => {
     const chatId = await chatService.createDirectChat(senderId, targetId);
     if (!chatId) return false;
 
-    const statusPreview =
+    const rawPreview =
         status?.type === 'text'
             ? (status?.content || 'Status update')
             : status?.caption || (status?.type === 'video' ? 'Status Video' : 'Status Photo');
+    const statusPreview = String(rawPreview).slice(0, 180);
 
     const replyContext = {
-        id: status?.id || null,
+        id: null,
         senderId: targetId,
-        senderName: `${targetUser?.displayName || 'Friend'} • Status`,
+        senderName: `${targetUser?.displayName || 'Friend'} • Status`.slice(0, 120),
         text: statusPreview,
         type: status?.type || 'text',
+        isStatusReply: true,
     };
 
-    await chatService.sendMessage(chatId, currentUser, text.trim(), replyContext);
-    return true;
+    const sent = await chatService.sendMessage(chatId, currentUser, text.trim(), replyContext);
+    return Boolean(sent);
 };
 
 export const subscribeToMyStatus = (userId, callback) => {

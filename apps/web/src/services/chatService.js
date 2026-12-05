@@ -266,11 +266,12 @@ export const chatService = {
         const stableId = clientMessageId || uuidv4();
 
         const replyPayload = replyTo ? {
-            id: replyTo.id,
+            id: replyTo.id || null,
             senderId: replyTo.senderId,
             senderName: replyTo.senderName || 'User',
             text: replyTo.text || replyTo.content || '[Attachment]',
-            type: replyTo.type || 'text'
+            type: replyTo.type || 'text',
+            ...(replyTo.isStatusReply ? { isStatusReply: true } : {})
         } : null;
 
         if (isApiConfigured) {

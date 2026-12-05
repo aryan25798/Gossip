@@ -27,6 +27,7 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
     const [currentIndex, setCurrentIndex] = useState(0);
     const [isPaused, setIsPaused] = useState(false);
     const [replyText, setReplyText] = useState("");
+    const [replyStatus, setReplyStatus] = useState(null);
     const [showMenu, setShowMenu] = useState(false);
     const [muted, setMuted] = useState(false);
     const [showViewers, setShowViewers] = useState(false);
@@ -126,11 +127,19 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
         if (!replyText.trim()) return;
         setIsPaused(true);
         try {
-            await replyToStatus(currentUser, currentGroup.user, currentStatus, replyText);
+            const ok = await replyToStatus(currentUser, currentGroup.user, currentStatus, replyText);
+            if (!ok) {
+                throw new Error("Could not deliver status reply.");
+            }
             setReplyText("");
+            setReplyStatus({ ok: true, text: "Reply sent!" });
+            setTimeout(() => setReplyStatus(null), 2500);
             toast.success("Reply sent!");
-        } catch {
-            toast.error("Failed to send reply.");
+        } catch (err) {
+            console.error("[StatusViewer] Reply failed:", err);
+            const msg = err?.message || "Failed to send reply.";
+            setReplyStatus({ ok: false, text: msg });
+            toast.error(msg);
         } finally {
             setIsPaused(false);
         }
@@ -360,6 +369,11 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                     <IoChevronUp className="text-white/70 animate-bounce mx-auto mb-2 text-2xl cursor-pointer" onClick={() => document.querySelector('input.reply-input').focus()} />
                                 </div>
                                 <div className="w-full flex items-center gap-2 relative">
+                                    {replyStatus && (
+                                        <div className={`absolute -top-11 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full text-xs font-semibold shadow-lg ${replyStatus.ok ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'}`}>
+                                            {replyStatus.text}
+                                        </div>
+                                    )}
                                     <input
                                         type="text"
                                         placeholder="Type a reply..."
@@ -370,7 +384,7 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                         onBlur={() => setIsPaused(false)}
                                     />
                                     {replyText.trim() && (
-                                        <button type="submit" className="bg-whatsapp-teal p-3 rounded-full text-white shadow-lg">
+                                        <button type="submit" className="gossip-brand-gradient p-3 rounded-full text-white shadow-liquid hover:brightness-110 transition-all">
                                             <IoPaperPlane />
                                         </button>
                                     )}

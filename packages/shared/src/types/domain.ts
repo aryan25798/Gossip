@@ -80,11 +80,12 @@ export interface MessageItem {
     status: MessageStatus;
     reactions: Record<string, string>;
     replyTo?: {
-        id: string;
+        id?: string | null;
         senderId: string;
         senderName?: string;
         text?: string;
         type?: string;
+        isStatusReply?: boolean;
     } | null;
     isEdited?: boolean;
     isDeleted?: boolean;

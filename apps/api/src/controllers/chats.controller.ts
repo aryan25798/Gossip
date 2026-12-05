@@ -35,11 +35,12 @@ const MessagesQuerySchema = z.object({
 
 const ReplyToSchema = z
     .object({
-        id: z.string().uuid(),
+        id: z.string().uuid().nullable().optional(),
         senderId: z.string().uuid(),
         senderName: z.string().max(120).optional(),
         text: z.string().max(1000).optional(),
         type: z.string().max(40).optional(),
+        isStatusReply: z.boolean().optional(),
     })
     .nullable()
     .optional();
