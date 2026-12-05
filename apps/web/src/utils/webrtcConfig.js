@@ -107,9 +107,9 @@ export const VIDEO_QUALITY_PRESETS = {
         label: 'Auto (Adaptive)',
         shortLabel: 'Auto',
         width: 1280,
-        height: 720,
+        height: 1080,
         frameRate: 30,
-        maxBitrate: 1_500_000,
+        maxBitrate: 2_500_000,
     },
     '480p': {
         id: '480p',
@@ -118,7 +118,7 @@ export const VIDEO_QUALITY_PRESETS = {
         width: 854,
         height: 480,
         frameRate: 30,
-        maxBitrate: 700_000,
+        maxBitrate: 800_000,
     },
     '720p': {
         id: '720p',
@@ -127,7 +127,7 @@ export const VIDEO_QUALITY_PRESETS = {
         width: 1280,
         height: 720,
         frameRate: 30,
-        maxBitrate: 1_500_000,
+        maxBitrate: 2_000_000,
     },
     '1080p': {
         id: '1080p',
@@ -136,7 +136,7 @@ export const VIDEO_QUALITY_PRESETS = {
         width: 1920,
         height: 1080,
         frameRate: 30,
-        maxBitrate: 3_000_000,
+        maxBitrate: 3_800_000,
     },
     '1080p60': {
         id: '1080p60',
@@ -145,7 +145,7 @@ export const VIDEO_QUALITY_PRESETS = {
         width: 1920,
         height: 1080,
         frameRate: 60,
-        maxBitrate: 4_500_000,
+        maxBitrate: 5_500_000,
     },
 };
 
@@ -155,7 +155,7 @@ export function resolveEffectiveQualityPreset(presetId = 'auto', networkQuality 
         if (networkQuality === 'poor') {
             return {
                 ...requested,
-                maxBitrate: Math.min(requested.maxBitrate, 750_000),
+                maxBitrate: Math.min(requested.maxBitrate, 900_000),
                 frameRate: Math.min(requested.frameRate, 24),
             };
         }
@@ -167,19 +167,19 @@ export function resolveEffectiveQualityPreset(presetId = 'auto', networkQuality 
     const lowMemory = typeof nav?.deviceMemory === 'number' && nav.deviceMemory <= 2;
 
     if (networkQuality === 'poor' || effectiveType === '2g' || effectiveType === 'slow-2g' || effectiveType === '3g') {
-        return { ...VIDEO_QUALITY_PRESETS['480p'], id: 'auto', shortLabel: 'Auto (480p)', frameRate: 24, maxBitrate: 550_000 };
+        return { ...VIDEO_QUALITY_PRESETS['480p'], id: 'auto', shortLabel: 'Auto (480p)', frameRate: 24, maxBitrate: 700_000 };
     }
     if (networkQuality === 'fair' || lowMemory) {
-        return { ...VIDEO_QUALITY_PRESETS['720p'], id: 'auto', shortLabel: 'Auto (720p)', frameRate: 24, maxBitrate: 1_100_000 };
+        return { ...VIDEO_QUALITY_PRESETS['720p'], id: 'auto', shortLabel: 'Auto (720p)', frameRate: 30, maxBitrate: 1_800_000 };
     }
-    return { ...VIDEO_QUALITY_PRESETS['720p'], id: 'auto', shortLabel: 'Auto (720p)', frameRate: 30, maxBitrate: 1_500_000 };
+    return { ...VIDEO_QUALITY_PRESETS['1080p'], id: 'auto', shortLabel: 'Auto (1080p)', frameRate: 30, maxBitrate: 2_500_000 };
 }
 
 export function buildVideoConstraints({ quality = 'auto', facingMode = 'user', deviceId = null, networkQuality = 'good' } = {}) {
     const target = resolveEffectiveQualityPreset(quality, networkQuality);
     const constraints = {
-        width: { ideal: target.width },
-        height: { ideal: target.height },
+        width: { min: Math.min(640, target.width), ideal: target.width },
+        height: { min: Math.min(480, target.height), ideal: target.height },
         frameRate: { ideal: target.frameRate, max: target.frameRate },
     };
     if (deviceId) {
@@ -202,7 +202,9 @@ export async function applySenderQualityParameters(sender, quality = 'auto', net
         }
         params.encodings[0].maxBitrate = target.maxBitrate;
         params.encodings[0].maxFramerate = target.frameRate;
-        params.degradationPreference = 'balanced';
+        params.degradationPreference = (networkQuality === 'poor' || quality === '480p')
+            ? 'balanced'
+            : 'maintain-resolution';
         await sender.setParameters(params);
         return true;
     } catch (err) {

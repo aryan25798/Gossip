@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { FaTimes, FaDownload, FaChevronLeft, FaChevronRight, FaSearchPlus, FaSearchMinus } from 'react-icons/fa';
+import { motion } from 'framer-motion';
+import { FaTimes, FaDownload, FaChevronLeft, FaChevronRight, FaSearchPlus, FaSearchMinus, FaImage, FaVideo } from 'react-icons/fa';
 import { downloadMedia } from '../utils/downloadHelper';
 import { Button } from './ui/Button';
 
@@ -29,22 +29,19 @@ const FullScreenMedia = ({ src, type, fileName, onClose, onNext, onPrev, hasNext
     if (!src) return null;
 
     return createPortal(
-        <AnimatePresence>
-            <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[9999] bg-black/95 backdrop-blur-sm flex flex-col"
-                onClick={onClose}
-                onWheel={handleWheel}
-            >
-                {/* Toolbar */}
-                <div className="flex items-center justify-between p-4 bg-black/40 z-50 text-white" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center gap-4">
-                        <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center">
-                                {type === 'image' ? '📷' : '🎥'}
-                            </div>
+        <div
+            className="fixed inset-0 z-[9999] bg-black flex flex-col"
+            style={{ transform: 'translateZ(0)' }}
+            onClick={onClose}
+            onWheel={handleWheel}
+        >
+            {/* Toolbar */}
+            <div className="flex items-center justify-between p-4 bg-black/80 border-b border-white/10 z-50 text-white" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-primary">
+                            {type === 'image' ? <FaImage size={16} /> : <FaVideo size={16} />}
+                        </div>
                             <div className="flex flex-col">
                                 <span className="font-medium text-sm">{fileName || 'Media'}</span>
                                 <span className="text-xs text-gray-400">
@@ -101,7 +98,10 @@ const FullScreenMedia = ({ src, type, fileName, onClose, onNext, onPrev, hasNext
                             src={src}
                             controls
                             autoPlay
-                            className="max-h-[90vh] max-w-[90vw]"
+                            playsInline
+                            webkit-playsinline="true"
+                            preload="auto"
+                            className="max-h-[90vh] max-w-[90vw] bg-black rounded-lg"
                             onClick={(e) => e.stopPropagation()}
                         />
                     )}
@@ -115,8 +115,7 @@ const FullScreenMedia = ({ src, type, fileName, onClose, onNext, onPrev, hasNext
                         </button>
                     )}
                 </div>
-            </motion.div>
-        </AnimatePresence>,
+        </div>,
         document.body
     );
 };

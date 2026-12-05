@@ -749,11 +749,29 @@ export function CallProvider({ children }) {
 
         // Release active camera first on mobile so single-pipeline camera hardware can open the other lens
         try {
+            if (localVideoRef.current) {
+                localVideoRef.current.srcObject = null;
+            }
             localStreamRef.current.removeTrack(currentTrack);
             currentTrack.stop();
         } catch {
             // ignore
         }
+
+        // Wait briefly for Android Camera2 HAL / iOS AVFoundation to release the hardware sensor lock
+        await new Promise((r) => setTimeout(r, 220));
+
+        const acquireCameraWithRetry = async (videoConstraints) => {
+            try {
+                return await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
+            } catch (firstErr) {
+                if (firstErr?.name === 'NotReadableError' || firstErr?.name === 'AbortError') {
+                    await new Promise((r) => setTimeout(r, 380));
+                    return await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
+                }
+                throw firstErr;
+            }
+        };
 
         let newStream = null;
         let lastErr = null;
@@ -765,7 +783,7 @@ export function CallProvider({ children }) {
                 facingMode: nextFacing,
                 networkQuality: currentCallStateRef.current?.networkQuality || 'good',
             });
-            newStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: idealConstraints });
+            newStream = await acquireCameraWithRetry(idealConstraints);
             const candidateTrack = newStream.getVideoTracks()[0];
             const candidateSettings = typeof candidateTrack?.getSettings === 'function' ? candidateTrack.getSettings() : {};
 
@@ -779,12 +797,13 @@ export function CallProvider({ children }) {
                 const altDevice = videoInputs[(currentIdx + 1) % videoInputs.length];
                 if (altDevice?.deviceId) {
                     newStream.getTracks().forEach(t => t.stop());
+                    await new Promise((r) => setTimeout(r, 220));
                     const byIdConstraints = buildVideoConstraints({
                         quality: videoQualityRef.current,
                         deviceId: altDevice.deviceId,
                         networkQuality: currentCallStateRef.current?.networkQuality || 'good',
                     });
-                    newStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: byIdConstraints });
+                    newStream = await acquireCameraWithRetry(byIdConstraints);
                 }
             }
         } catch (err) {
@@ -795,13 +814,12 @@ export function CallProvider({ children }) {
                 const altDevice = videoInputs[(currentIdx + 1) % videoInputs.length];
                 if (altDevice?.deviceId) {
                     try {
-                        newStream = await navigator.mediaDevices.getUserMedia({
-                            audio: false,
-                            video: buildVideoConstraints({
+                        newStream = await acquireCameraWithRetry(
+                            buildVideoConstraints({
                                 quality: videoQualityRef.current,
                                 deviceId: altDevice.deviceId,
-                            }),
-                        });
+                            })
+                        );
                         lastErr = null;
                     } catch (fallbackErr) {
                         lastErr = fallbackErr;

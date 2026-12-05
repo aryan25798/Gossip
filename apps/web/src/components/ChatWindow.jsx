@@ -154,11 +154,18 @@ export default function ChatWindow({ chat, setChat }) {
         }
     }, [otherUid, otherUser.isGroup, getUserPresence]);
 
-    // Pre-cache media
+    // Pre-cache images only (stream videos directly so HTTP Range requests work cleanly on mobile)
     useEffect(() => {
         if (messages.length > 0) {
             const mediaUrls = messages
-                .map(m => m.mediaUrl || m.fileUrl || m.imageUrl || m.videoUrl)
+                .filter(m => {
+                    const t = m.type || m.mediaType || '';
+                    const ft = m.fileType || '';
+                    const fn = (m.fileName || '').toLowerCase();
+                    const isVideo = t === 'video' || ft.startsWith('video/') || /\.(mp4|webm|ogg|mov|avi|mkv)$/i.test(fn);
+                    return !isVideo;
+                })
+                .map(m => m.mediaUrl || m.fileUrl || m.imageUrl)
                 .filter(url => !!url);
             if (mediaUrls.length > 0) {
                 preCacheMedia(mediaUrls);
