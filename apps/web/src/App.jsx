@@ -8,6 +8,8 @@ import { FileUploadProvider } from './contexts/FileUploadContext';
 import Login from './pages/Login';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { StatusProvider } from './contexts/StatusContext';
+import { CallProvider } from './contexts/CallContext';
+import { VoiceCallProvider } from './contexts/VoiceCallContext';
 
 // ... (imports)
 
@@ -145,26 +147,30 @@ const App = () => {
               <FileUploadProvider>
                 <ConnectivityMonitor>
                   <Router>
-                    <Suspense fallback={<Loading />}>
-                      <Routes>
-                        <Route path="/login" element={<Login />} />
-                        <Route path="/share" element={<PrivateRoute><SharePage /></PrivateRoute>} />
-                        
-                        {/* Admin Surveillance & Moderation Portal (RBAC Protected) */}
-                        <Route path="/admin/*" element={
-                          <AdminRoute>
-                            <AdminDashboard />
-                          </AdminRoute>
-                        } />
+                    <CallProvider>
+                      <VoiceCallProvider>
+                        <Suspense fallback={<Loading />}>
+                          <Routes>
+                            <Route path="/login" element={<Login />} />
+                            <Route path="/share" element={<PrivateRoute><SharePage /></PrivateRoute>} />
+                            
+                            {/* Admin Surveillance & Moderation Portal (RBAC Protected) */}
+                            <Route path="/admin/*" element={
+                              <AdminRoute>
+                                <AdminDashboard />
+                              </AdminRoute>
+                            } />
 
-                        {/* Standard NovaChat Messaging Application */}
-                        <Route path="/*" element={
-                          <PrivateRoute>
-                            <UserShell />
-                          </PrivateRoute>
-                        } />
-                      </Routes>
-                    </Suspense>
+                            {/* Standard Gossip Messaging Application */}
+                            <Route path="/*" element={
+                              <PrivateRoute>
+                                <UserShell />
+                              </PrivateRoute>
+                            } />
+                          </Routes>
+                        </Suspense>
+                      </VoiceCallProvider>
+                    </CallProvider>
                   </Router>
                 </ConnectivityMonitor>
               </FileUploadProvider>

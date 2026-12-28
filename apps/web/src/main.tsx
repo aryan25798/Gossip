@@ -10,7 +10,6 @@ import { CallProvider } from './contexts/CallContext';
 import { PresenceProvider } from './contexts/PresenceContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ChatProvider } from './contexts/ChatContext';
-import { VoiceCallProvider } from './contexts/VoiceCallContext';
 
 window.addEventListener('vite:preloadError', () => {
   const lastReload = Number(sessionStorage.getItem('gossip_chunk_reload_at') || '0');
@@ -28,15 +27,11 @@ if (rootElement) {
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <ThemeProvider>
-            <CallProvider>
-              <VoiceCallProvider>
-                <PresenceProvider>
-                  <ChatProvider>
-                    <App />
-                  </ChatProvider>
-                </PresenceProvider>
-              </VoiceCallProvider>
-            </CallProvider>
+            <PresenceProvider>
+              <ChatProvider>
+                <App />
+              </ChatProvider>
+            </PresenceProvider>
           </ThemeProvider>
         </AuthProvider>
       </QueryClientProvider>

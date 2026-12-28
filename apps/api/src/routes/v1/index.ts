@@ -8,6 +8,7 @@ import type { UserService } from '../../services/user.service.js';
 import type { ChatService } from '../../services/chat.service.js';
 import type { AdminService } from '../../services/admin.service.js';
 import type { PushService } from '../../services/push.service.js';
+import type { CallService } from '../../services/call.service.js';
 import type { NotificationsRepository } from '../../repositories/notifications.repo.js';
 import type { StatusesRepository } from '../../repositories/statuses.repo.js';
 import type { UsersRepository } from '../../repositories/users.repo.js';
@@ -16,6 +17,7 @@ import type { ChatsRepository } from '../../repositories/chats.repo.js';
 import { healthRoutes } from './health.routes.js';
 import { aiRoutes } from './ai.routes.js';
 import { webrtcRoutes } from './webrtc.routes.js';
+import { callRoutes } from './calls.routes.js';
 import { mediaRoutes } from './media.routes.js';
 import { userRoutes } from './users.routes.js';
 import { chatRoutes } from './chats.routes.js';
@@ -36,6 +38,7 @@ export interface V1RouterDependencies {
     chatService: ChatService;
     adminService: AdminService;
     pushService: PushService;
+    callService?: CallService;
     notificationsRepo: NotificationsRepository;
     statusesRepo: StatusesRepository;
     usersRepo: UsersRepository;
@@ -62,6 +65,14 @@ export async function registerV1Routes(app: FastifyInstance, deps: V1RouterDepen
         webRtcService: deps.webRtcService,
         authenticate: deps.authenticate,
     });
+
+    if (deps.callService) {
+        await app.register(callRoutes, {
+            prefix: '/calls',
+            callService: deps.callService,
+            authenticate: deps.authenticate,
+        });
+    }
 
     await app.register(mediaRoutes, {
         prefix: '/media',

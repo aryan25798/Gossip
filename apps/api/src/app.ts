@@ -10,6 +10,7 @@ import { createChatsRepository } from './repositories/chats.repo.js';
 import { createNotificationsRepository } from './repositories/notifications.repo.js';
 import { createStatusesRepository } from './repositories/statuses.repo.js';
 import { createAdminRepository } from './repositories/admin.repo.js';
+import { createCallsRepository } from './repositories/calls.repo.js';
 
 import { createAiService } from './services/ai.service.js';
 import { createWebRtcService } from './services/webrtc.service.js';
@@ -18,6 +19,7 @@ import { createUserService } from './services/user.service.js';
 import { createChatService } from './services/chat.service.js';
 import { createAdminService } from './services/admin.service.js';
 import { createPushService, type SendWebPushFn } from './services/push.service.js';
+import { createCallService } from './services/call.service.js';
 
 import { createHealthController } from './controllers/health.controller.js';
 import { registerV1Routes } from './routes/v1/index.js';
@@ -65,6 +67,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const notificationsRepo = createNotificationsRepository(supabase);
     const statusesRepo = createStatusesRepository(supabase);
     const adminRepo = createAdminRepository(supabase);
+    const callsRepo = createCallsRepository(supabase);
 
     // Auth & RBAC Middleware
     const { authenticate, requireAdmin, requireSuperAdmin } = buildAuthMiddleware({
@@ -94,8 +97,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     app.get('/health', healthController.liveness);
 
     // WebSocket Gateway
+    let wsGateway: WebSocketGateway | null = null;
     if (options.enableWebSocket !== false) {
-        const wsGateway = new WebSocketGateway({
+        wsGateway = new WebSocketGateway({
             supabase,
             usersRepo,
             chatsRepo,
@@ -103,6 +107,25 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         });
         await wsGateway.register(app);
     }
+
+    const callService = createCallService({
+        callsRepo,
+        usersRepo,
+        chatsRepo,
+        pushService,
+        emitToUser: (userId, event) => (wsGateway ? wsGateway.sendToUser(userId, event) : 0),
+        isUserOnline: (userId) => (wsGateway ? wsGateway.isUserOnline(userId) : false),
+    });
+    if (wsGateway) {
+        wsGateway.setCallService(callService);
+    }
+
+    // Periodic server-side reaper for expired/unanswered calls
+    const callReaperTimer = appConfig.nodeEnv === 'test'
+        ? null
+        : setInterval(() => {
+              callService.reapExpiredCalls().catch(() => {});
+          }, 15_000);
 
     // Versioned API Routes (/api/v1/*)
     await app.register(
@@ -120,6 +143,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
                 chatService,
                 adminService,
                 pushService,
+                callService,
                 notificationsRepo,
                 statusesRepo,
                 usersRepo,
@@ -130,6 +154,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     );
 
     app.addHook('onClose', async () => {
+        if (callReaperTimer) clearInterval(callReaperTimer);
+        callService.clearTimers();
         await supabase.close();
     });
 

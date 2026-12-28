@@ -4,8 +4,10 @@ import { z } from 'zod';
 import { extractBearerToken } from '../middleware/auth.js';
 import type { SupabaseBackend } from '../plugins/supabase.js';
 import type { ChatService } from '../services/chat.service.js';
+import type { CallService } from '../services/call.service.js';
 import type { ChatsRepository } from '../repositories/chats.repo.js';
 import type { UsersRepository } from '../repositories/users.repo.js';
+import type { CallSignalEventType } from '@gossip/shared';
 
 interface SocketLike {
     readyState: number;
@@ -41,6 +43,27 @@ const WsWebRtcSchema = z.object({
     payload: z.record(z.string(), z.unknown()),
 });
 
+const WsCallSignalSchema = z.object({
+    type: z.literal('CALL_SIGNAL'),
+    eventId: z.string().min(4).max(120).optional(),
+    callId: z.string().uuid(),
+    eventType: z.enum([
+        'CALL_RINGING',
+        'CALL_ACCEPT',
+        'CALL_REJECT',
+        'CALL_CANCEL',
+        'CALL_END',
+        'CALL_TIMEOUT',
+        'OFFER',
+        'ANSWER',
+        'ICE_CANDIDATE',
+        'ICE_RESTART',
+        'PARTICIPANT_DISCONNECTED',
+        'PARTICIPANT_RECONNECTED',
+    ]),
+    payload: z.record(z.string(), z.unknown()).optional().default({}),
+});
+
 const WsPingSchema = z.object({
     type: z.literal('PING'),
 });
@@ -50,6 +73,7 @@ const WsInboundSchema = z.discriminatedUnion('type', [
     WsMarkReadSchema,
     WsTypingSchema,
     WsWebRtcSchema,
+    WsCallSignalSchema,
     WsPingSchema,
 ]);
 
@@ -58,15 +82,31 @@ export interface WsGatewayDeps {
     usersRepo: UsersRepository;
     chatsRepo: ChatsRepository;
     chatService: ChatService;
+    callService?: CallService;
 }
 
 export class WebSocketGateway {
     private readonly userSockets = new Map<string, Set<SocketLike>>();
     private readonly deps: WsGatewayDeps;
+    private callService: CallService | null = null;
     private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
     constructor(deps: WsGatewayDeps) {
         this.deps = deps;
+        this.callService = deps.callService ?? null;
+    }
+
+    public setCallService(callService: CallService): void {
+        this.callService = callService;
+    }
+
+    public isUserOnline(userId: string): boolean {
+        const set = this.userSockets.get(userId);
+        if (!set || set.size === 0) return false;
+        for (const ws of set) {
+            if (ws.readyState === 1) return true;
+        }
+        return false;
     }
 
     async register(app: FastifyInstance): Promise<void> {
@@ -179,27 +219,20 @@ export class WebSocketGateway {
             }
         });
 
-        socket.on('error', () => {
+        const cleanupSocket = () => {
             const set = this.userSockets.get(userId);
             if (set) {
                 set.delete(socket);
                 if (set.size === 0) {
                     this.userSockets.delete(userId);
                     this.deps.usersRepo.markOnlineState(userId, false).catch(() => {});
+                    this.callService?.handleUserSocketDisconnected(userId).catch(() => {});
                 }
             }
-        });
+        };
 
-        socket.on('close', () => {
-            const set = this.userSockets.get(userId);
-            if (set) {
-                set.delete(socket);
-                if (set.size === 0) {
-                    this.userSockets.delete(userId);
-                    this.deps.usersRepo.markOnlineState(userId, false).catch(() => {});
-                }
-            }
-        });
+        socket.on('error', cleanupSocket);
+        socket.on('close', cleanupSocket);
     }
 
     private async handleInbound(
@@ -287,6 +320,48 @@ export class WebSocketGateway {
                     signalType: frame.signalType,
                     payload: frame.payload,
                 });
+                return;
+            }
+            case 'CALL_SIGNAL': {
+                if (!this.callService) {
+                    socket.send(JSON.stringify({ type: 'ERROR', code: 'CALLS_UNAVAILABLE', message: 'Call service unavailable' }));
+                    return;
+                }
+                try {
+                    if (frame.eventType === 'CALL_RINGING') {
+                        await this.callService.markRinging({ callId: frame.callId, userId });
+                    } else if (frame.eventType === 'CALL_ACCEPT') {
+                        await this.callService.acceptCall({ callId: frame.callId, userId });
+                    } else if (frame.eventType === 'CALL_REJECT') {
+                        await this.callService.rejectCall({ callId: frame.callId, userId });
+                    } else if (frame.eventType === 'CALL_CANCEL') {
+                        await this.callService.cancelCall({ callId: frame.callId, userId });
+                    } else if (frame.eventType === 'CALL_END') {
+                        await this.callService.endCall({
+                            callId: frame.callId,
+                            userId,
+                            reason: typeof frame.payload?.reason === 'string' ? frame.payload.reason : 'normal',
+                        });
+                    } else if (frame.eventType === 'CALL_TIMEOUT') {
+                        await this.callService.timeoutCall({ callId: frame.callId, userId });
+                    } else {
+                        await this.callService.relaySignal({
+                            callId: frame.callId,
+                            senderId: userId,
+                            eventId: frame.eventId,
+                            eventType: frame.eventType as CallSignalEventType,
+                            payload: frame.payload || {},
+                        });
+                    }
+                } catch (err) {
+                    const msg = err instanceof Error ? err.message : 'Call signal rejected';
+                    socket.send(JSON.stringify({
+                        type: 'CALL_ERROR',
+                        callId: frame.callId,
+                        eventType: frame.eventType,
+                        message: msg,
+                    }));
+                }
             }
         }
     }

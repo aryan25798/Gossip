@@ -1,92 +1,147 @@
-import React from 'react';
-import { FaPhoneSlash, FaClock } from 'react-icons/fa';
+import React, { useEffect } from 'react';
+import { PhoneOff, Mic, MicOff, Volume2, VolumeX, RefreshCw, ShieldCheck } from 'lucide-react';
 import { motion } from 'framer-motion';
 
-export default function OutgoingCall({ callState, onEnd }) {
-    const { otherUser, type } = callState;
+export default function OutgoingCall({
+    callState,
+    localVideoRef,
+    onEnd,
+    onToggleMute,
+    onToggleSpeaker,
+    onSwitchCamera,
+    isMuted = false,
+    isSpeakerOn = true,
+    facingMode = 'user',
+    canSwitchCamera = true,
+}) {
+    const { otherUser, type, status, activeLocalStream } = callState;
+    const isVideo = type === 'video';
+    const isRinging = String(status || '').toUpperCase() === 'RINGING';
+
+    useEffect(() => {
+        if (isVideo && localVideoRef?.current && activeLocalStream) {
+            if (localVideoRef.current.srcObject !== activeLocalStream) {
+                localVideoRef.current.srcObject = activeLocalStream;
+                localVideoRef.current.play().catch(() => {});
+            }
+        }
+    }, [isVideo, localVideoRef, activeLocalStream]);
 
     return (
         <motion.div
-            className="outgoing-call-v8"
+            className="fixed inset-0 h-[100dvh] w-full z-[99999] flex flex-col justify-between bg-[#070d16] text-white select-none overflow-hidden"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
         >
-            <div className="call-info-v8">
-                <span className="secure-badge-v8">
-                    <FaClock style={{ fontSize: '10px' }} /> END-TO-END ENCRYPTED
-                </span>
-
-                <div className="avatar-container-v8">
-                    <img
-                        src={otherUser.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherUser.uid}`}
-                        alt={otherUser.displayName}
-                        className="w-32 h-32 rounded-full object-cover border-4 border-white/20"
+            {/* Full-screen background: live local video preview for video calls, ambient gradient for voice */}
+            {isVideo && activeLocalStream ? (
+                <>
+                    <video
+                        ref={localVideoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className={`absolute inset-0 w-full h-full object-cover ${facingMode === 'user' ? 'scale-x-[-1]' : ''}`}
                     />
+                    <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/25 to-black/80" />
+                </>
+            ) : (
+                <div
+                    className="absolute inset-0"
+                    style={{
+                        backgroundImage:
+                            'radial-gradient(circle at 20% 20%, rgba(16, 185, 129, 0.2), transparent 45%), radial-gradient(circle at 80% 80%, rgba(14, 165, 233, 0.18), transparent 45%)',
+                    }}
+                />
+            )}
+
+            {/* Top Info */}
+            <div
+                className="relative z-10 flex flex-col items-center gap-3 text-center px-5"
+                style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 36px)' }}
+            >
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/35 backdrop-blur-md border border-white/15 text-[11px] font-medium tracking-wider uppercase text-white/85">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Gossip {isVideo ? 'Video' : 'Voice'} Call</span>
                 </div>
 
-                <h2 className="caller-name-v8">{otherUser.displayName}</h2>
-                <p className="call-status-v8">{callState.status === 'ringing' ? 'Ringing' : 'Calling'}</p>
+                {!isVideo && (
+                    <div className="relative mt-10 mb-3 flex items-center justify-center">
+                        <motion.span
+                            className="absolute w-44 h-44 rounded-full border border-emerald-400/20"
+                            animate={{ scale: [1, 1.2, 1], opacity: [0.5, 0.08, 0.5] }}
+                            transition={{ repeat: Infinity, duration: 2.2 }}
+                        />
+                        <img
+                            src={
+                                otherUser?.photoURL ||
+                                `https://api.dicebear.com/7.x/avataaars/svg?seed=${otherUser?.uid || otherUser?.id || 'gossip'}`
+                            }
+                            alt={otherUser?.displayName || 'Recipient'}
+                            className="relative w-32 h-32 rounded-full object-cover border-4 border-white/20 shadow-2xl bg-slate-800"
+                        />
+                    </div>
+                )}
+
+                <h2 className={`text-3xl sm:text-4xl font-semibold tracking-tight max-w-sm truncate ${isVideo ? 'mt-4' : ''}`}>
+                    {otherUser?.displayName || 'User'}
+                </h2>
+                <p className="text-sm sm:text-base text-emerald-300 font-medium">
+                    {isRinging ? 'Ringing...' : 'Calling...'}
+                </p>
             </div>
 
-            <div className="actions-footer-v8">
-                <div className="main-actions-v8">
-                    <button className="end-btn-v8" onClick={onEnd} aria-label="End Call">
-                        <FaPhoneSlash />
+            {/* Bottom Control Dock */}
+            <div
+                className="relative z-10 flex justify-center px-5"
+                style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 32px)' }}
+            >
+                <div className="flex items-center gap-4 px-5 py-3.5 rounded-[28px] bg-slate-900/75 backdrop-blur-2xl border border-white/15 shadow-2xl">
+                    <button
+                        type="button"
+                        onClick={onToggleSpeaker}
+                        aria-label={isSpeakerOn ? 'Mute speaker' : 'Enable speaker'}
+                        className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${
+                            isSpeakerOn ? 'bg-white/15 text-white' : 'bg-white text-slate-900'
+                        }`}
+                    >
+                        {isSpeakerOn ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
+                    </button>
+
+                    {isVideo && canSwitchCamera && (
+                        <button
+                            type="button"
+                            onClick={onSwitchCamera}
+                            aria-label="Switch camera"
+                            title="Switch Camera"
+                            className="w-12 h-12 rounded-2xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-all"
+                        >
+                            <RefreshCw className="w-5 h-5" />
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={onToggleMute}
+                        aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+                        className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-all ${
+                            isMuted ? 'bg-white text-slate-900' : 'bg-white/15 text-white'
+                        }`}
+                    >
+                        {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={onEnd}
+                        aria-label="End Call"
+                        className="w-14 h-14 rounded-2xl bg-gradient-to-br from-rose-500 to-rose-600 hover:brightness-110 active:scale-95 text-white flex items-center justify-center shadow-[0_8px_24px_rgba(225,29,72,0.45)] transition-all"
+                    >
+                        <PhoneOff className="w-6 h-6" />
                     </button>
                 </div>
-                <div className="call-type-label-v8">
-                    Gossip {type === 'video' ? 'video' : 'audio'} call
-                </div>
             </div>
-
-            <style>{`
-                .outgoing-call-v8 {
-                    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-                    background: radial-gradient(circle at 20% 20%, rgba(16, 185, 129, 0.16), transparent 45%),
-                                radial-gradient(circle at 80% 80%, rgba(14, 165, 233, 0.16), transparent 45%),
-                                #070b14;
-                    display: flex; flex-direction: column; justify-content: space-between;
-                    padding: 60px 20px 60px;
-                    color: white; z-index: 99999;
-                    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-                }
-
-                .call-info-v8 {
-                    display: flex; flex-direction: column; align-items: center; gap: 18px;
-                }
-
-                .secure-badge-v8 {
-                    font-size: 11px; color: rgba(255,255,255,0.68);
-                    display: flex; align-items: center; gap: 6px;
-                    letter-spacing: 0.8px; font-weight: 600;
-                }
-
-                .avatar-container-v8 {
-                    width: 140px; height: 140px;
-                    margin: 20px 0;
-                    display: flex; align-items: center; justify-content: center;
-                }
-
-                .caller-name-v8 { font-size: 32px; font-weight: 600; margin: 0; letter-spacing: -0.02em; }
-                .call-status-v8 { font-size: 16px; color: #34d399; margin: 0; font-weight: 500; }
-
-                .actions-footer-v8 { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 28px; }
-
-                .main-actions-v8 { display: flex; justify-content: center; width: 100%; }
-
-                .end-btn-v8 {
-                    width: 68px; height: 68px; border-radius: 24px; border: none;
-                    background: linear-gradient(135deg, #f43f5e, #e11d48); color: white;
-                    display: flex; align-items: center; justify-content: center;
-                    font-size: 24px; cursor: pointer;
-                    box-shadow: 0 12px 30px rgba(225, 29, 72, 0.4);
-                    transition: transform 0.2s ease, filter 0.2s ease;
-                }
-                .end-btn-v8:active { transform: scale(0.92); }
-
-                .call-type-label-v8 { font-size: 13px; color: rgba(255,255,255,0.65); }
-            `}</style>
         </motion.div>
     );
 }
