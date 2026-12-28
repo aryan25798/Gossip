@@ -65,8 +65,8 @@ export function ChatProvider({ children }) {
             return ok;
         },
         clearHistory: async (chatId) => {
-            if (!chatId) return;
-            await chatService.clearChat(chatId);
+            if (!chatId || !currentUserId) return;
+            await chatService.clearChat(chatId, currentUserId);
             await refreshChats();
         }
     }), [chats, loading, refreshChats, currentUserId]);

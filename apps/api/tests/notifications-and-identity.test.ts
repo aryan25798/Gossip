@@ -175,6 +175,40 @@ function createNotificationsAndIdentityMock() {
                 state.filters.push((r) => vals.includes(r[col]));
                 return b;
             },
+            or(expr: string) {
+                const matchTerm = (r: Record<string, unknown>, term: string): boolean => {
+                    const dot1 = term.indexOf('.');
+                    const dot2 = dot1 === -1 ? -1 : term.indexOf('.', dot1 + 1);
+                    if (dot1 === -1 || dot2 === -1) return true;
+                    const col = term.slice(0, dot1);
+                    const op = term.slice(dot1 + 1, dot2);
+                    const val = term.slice(dot2 + 1);
+                    if (op === 'eq') return String(r[col] ?? '') === val;
+                    if (op === 'neq') return String(r[col] ?? '') !== val;
+                    return true;
+                };
+                const branches: string[] = [];
+                let depth = 0;
+                let start = 0;
+                for (let i = 0; i < expr.length; i++) {
+                    if (expr[i] === '(') depth++;
+                    else if (expr[i] === ')') depth--;
+                    else if (expr[i] === ',' && depth === 0) {
+                        branches.push(expr.slice(start, i).trim());
+                        start = i + 1;
+                    }
+                }
+                branches.push(expr.slice(start).trim());
+                state.filters.push((r) =>
+                    branches.some((branch) => {
+                        if (branch.startsWith('and(') && branch.endsWith(')')) {
+                            return branch.slice(4, -1).split(',').every((t) => matchTerm(r, t.trim()));
+                        }
+                        return matchTerm(r, branch);
+                    })
+                );
+                return b;
+            },
             contains(col: string, obj: Record<string, unknown>) {
                 state.filters.push((r) => {
                     const cur = (r[col] as Record<string, unknown>) || {};

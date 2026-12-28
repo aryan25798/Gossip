@@ -1,5 +1,32 @@
+import type { UserPreferences } from '@gossip/shared';
 import type { SupabaseBackend } from '../plugins/supabase.js';
 import type { UserAuthLookup } from '../middleware/auth.js';
+
+export const DEFAULT_USER_PREFERENCES: UserPreferences = {
+    showLastSeen: 'everyone',
+    showOnlineStatus: true,
+    readReceipts: true,
+    aiSmartReplies: true,
+    aiTone: 'natural',
+    enterToSend: true,
+    notifyMessages: true,
+    notifyCalls: true,
+    notifyFriendRequests: true,
+    notifyStatus: true,
+    notificationSound: true,
+};
+
+function isMissingSchemaError(err: unknown): boolean {
+    const code = (err as { code?: string })?.code || '';
+    const msg = String((err as { message?: string })?.message || '');
+    return (
+        code === '42703' ||
+        code === '42P01' ||
+        code === 'PGRST204' ||
+        code === 'PGRST205' ||
+        /does not exist|could not find the table|could not find the .* column/i.test(msg)
+    );
+}
 
 export interface PublicUserRecord {
     id: string;
@@ -147,6 +174,132 @@ export function createUsersRepository(supabase: SupabaseBackend) {
                 if (other && other !== userId) ids.add(other);
             }
             return Array.from(ids);
+        },
+
+        async listBlockedUsers(userId: string): Promise<Array<{ id: string; displayName: string; email: string; photoURL: string | null }>> {
+            const client = supabase.getAdminClient();
+            const { data, error } = await client
+                .from('contacts')
+                .select('contact_user_id')
+                .eq('user_id', userId)
+                .eq('status', 'blocked');
+            if (error || !data || data.length === 0) return [];
+            const ids = data.map((r) => String(r.contact_user_id));
+            const { data: usersData } = await client
+                .from('users')
+                .select('id, display_name, email, avatar_url')
+                .in('id', ids);
+            return (usersData || []).map((u) => ({
+                id: String(u.id),
+                displayName: String(u.display_name || 'User'),
+                email: String(u.email || ''),
+                photoURL: (u.avatar_url as string | null) || null,
+            }));
+        },
+
+        async unblockUser(userId: string, targetUserId: string): Promise<void> {
+            const client = supabase.getAdminClient();
+            const { error } = await client
+                .from('contacts')
+                .delete()
+                .eq('user_id', userId)
+                .eq('contact_user_id', targetUserId)
+                .eq('status', 'blocked');
+            if (error) throw error;
+        },
+
+        async getPreferences(userId: string): Promise<UserPreferences> {
+            const client = supabase.getAdminClient();
+            const { data, error } = await client
+                .from('user_preferences')
+                .select('*')
+                .eq('user_id', userId)
+                .maybeSingle();
+            if (error) {
+                if (isMissingSchemaError(error)) return { ...DEFAULT_USER_PREFERENCES };
+                throw error;
+            }
+            if (!data) return { ...DEFAULT_USER_PREFERENCES };
+            return {
+                showLastSeen:
+                    data.show_last_seen === 'friends' || data.show_last_seen === 'nobody'
+                        ? data.show_last_seen
+                        : 'everyone',
+                showOnlineStatus: data.show_online_status !== false,
+                readReceipts: data.read_receipts !== false,
+                aiSmartReplies: data.ai_smart_replies !== false,
+                aiTone: String(data.ai_tone || 'natural'),
+                enterToSend: data.enter_to_send !== false,
+                notifyMessages: data.notify_messages !== false,
+                notifyCalls: data.notify_calls !== false,
+                notifyFriendRequests: data.notify_friend_requests !== false,
+                notifyStatus: data.notify_status !== false,
+                notificationSound: data.notification_sound !== false,
+            };
+        },
+
+        async updatePreferences(userId: string, patch: Partial<UserPreferences>): Promise<{ preferences: UserPreferences; persisted: boolean }> {
+            const current = await this.getPreferences(userId);
+            const next: UserPreferences = { ...current, ...patch };
+            const client = supabase.getAdminClient();
+            const { error } = await client.from('user_preferences').upsert({
+                user_id: userId,
+                show_last_seen: next.showLastSeen,
+                show_online_status: next.showOnlineStatus,
+                read_receipts: next.readReceipts,
+                ai_smart_replies: next.aiSmartReplies,
+                ai_tone: next.aiTone,
+                enter_to_send: next.enterToSend,
+                notify_messages: next.notifyMessages,
+                notify_calls: next.notifyCalls,
+                notify_friend_requests: next.notifyFriendRequests,
+                notify_status: next.notifyStatus,
+                notification_sound: next.notificationSound,
+                updated_at: new Date().toISOString(),
+            });
+            if (error) {
+                if (isMissingSchemaError(error)) return { preferences: next, persisted: false };
+                throw error;
+            }
+            return { preferences: next, persisted: true };
+        },
+
+        async exportUserData(userId: string) {
+            const client = supabase.getAdminClient();
+            const [profile, preferences, contactsRes, messagesRes] = await Promise.all([
+                this.findById(userId),
+                this.getPreferences(userId),
+                client.from('contacts').select('user_id, contact_user_id, status, created_at').or(`user_id.eq.${userId},contact_user_id.eq.${userId}`),
+                client.from('messages').select('id, conversation_id, content, message_type, media_url, created_at, is_edited').eq('sender_id', userId).order('created_at', { ascending: false }).limit(500),
+            ]);
+            return {
+                exportedAt: new Date().toISOString(),
+                profile,
+                preferences,
+                contacts: contactsRes.data || [],
+                ownMessages: messagesRes.data || [],
+            };
+        },
+
+        async requestAccountDeletion(userId: string, reason?: string) {
+            const client = supabase.getAdminClient();
+            const now = new Date().toISOString();
+            const { error } = await client
+                .from('users')
+                .update({ deletion_requested: true, updated_at: now })
+                .eq('id', userId);
+            if (error) throw error;
+            try {
+                await client.from('admin_audit_logs').insert({
+                    admin_id: userId,
+                    action: 'user_deletion_requested',
+                    target_id: userId,
+                    details: { reason: reason || 'User requested self-service account deletion', requestedAt: now },
+                });
+            } catch {
+                // Audit log failure must not block user deletion request
+            }
+            return { requested: true, requestedAt: now };
         },
     };
 }

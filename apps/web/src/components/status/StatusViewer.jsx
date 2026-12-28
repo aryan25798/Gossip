@@ -7,8 +7,11 @@ import { Avatar } from "../ui/Avatar";
 import { formatDistanceToNow } from "date-fns";
 import { useAuth } from "../../contexts/AuthContext";
 import { useStatus } from "../../contexts/StatusContext";
-import { replyToStatus } from "../../services/statusService";
+import { replyToStatus, reactToStatus } from "../../services/statusService";
+import { ConfirmModal } from "../ui/ConfirmModal";
 import toast from "react-hot-toast";
+
+const QUICK_REACTIONS = ['❤️', '😂', '😮', '👏', '🔥', '👍'];
 
 const toSafeDate = (ts) => {
     if (!ts) return new Date();
@@ -31,6 +34,10 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
     const [showMenu, setShowMenu] = useState(false);
     const [muted, setMuted] = useState(false);
     const [showViewers, setShowViewers] = useState(false);
+    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+    const [deleting, setDeleting] = useState(false);
+    const replyInputRef = useRef(null);
+    const pressStartRef = useRef(0);
 
     const currentStatus = currentGroup?.statuses[currentIndex];
     const isOwnStatus = currentGroup?.user?.uid === (currentUser?.uid || currentUser?.id);
@@ -105,9 +112,10 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
         return () => clearInterval(timer);
     }, [currentStatus, duration, isPaused, showMenu, showViewers, handleNext]);
 
-    const handlePrev = () => {
+    const handlePrev = React.useCallback(() => {
         if (currentIndex > 0) {
             setCurrentIndex(prev => prev - 1);
+            setProgressPct(0);
         } else {
             // Check previous group
             if (allStatuses.length > 0) {
@@ -116,9 +124,41 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                     const prevGroup = allStatuses[currentGroupIndex - 1];
                     setCurrentGroup(prevGroup);
                     setCurrentIndex(prevGroup.statuses.length - 1);
+                    setProgressPct(0);
                     return;
                 }
             }
+        }
+    }, [currentIndex, currentGroup, allStatuses]);
+
+    // Keyboard navigation (ArrowLeft / ArrowRight / Space / Escape)
+    useEffect(() => {
+        const onKeyDown = (e) => {
+            const tag = e.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') {
+                if (e.key === 'Escape') e.target.blur();
+                return;
+            }
+            if (e.key === 'ArrowRight') handleNext();
+            else if (e.key === 'ArrowLeft') handlePrev();
+            else if (e.key === ' ') {
+                e.preventDefault();
+                setIsPaused((p) => !p);
+            } else if (e.key === 'Escape') {
+                onClose();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [handleNext, handlePrev, onClose]);
+
+    const handleQuickReact = async (emoji) => {
+        if (!currentStatus?.id) return;
+        try {
+            await reactToStatus(currentStatus.id, emoji);
+            toast.success(`Reacted ${emoji}`);
+        } catch {
+            toast.error('Failed to send reaction');
         }
     };
 
@@ -237,11 +277,11 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                     </button>
                                     {isOwnStatus && (
                                         <button
-                                            className="w-full text-left px-4 py-2 hover:bg-[#111b21] text-red-400 flex items-center gap-2"
-                                            onClick={async () => {
+                                            className="w-full text-left px-4 py-2 hover:bg-surface-elevated text-red-400 flex items-center gap-2 text-sm"
+                                            onClick={() => {
                                                 setShowMenu(false);
-                                                await deleteStatus(currentStatus.id);
-                                                onClose();
+                                                setIsPaused(true);
+                                                setShowDeleteConfirm(true);
                                             }}
                                         >
                                             <IoTrashOutline />
@@ -255,22 +295,36 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
 
                     {/* Media Content */}
                     <div className="w-full h-full flex items-center justify-center relative bg-black">
-                        {/* Navigation Click Areas */}
+                        {/* Navigation Click Areas with hold-vs-click guard */}
                         <div
                             className="absolute left-0 top-0 w-1/3 h-[85%] z-30 cursor-pointer"
-                            onClick={handlePrev}
-                            onMouseDown={() => setIsPaused(true)}
-                            onMouseUp={() => setIsPaused(false)}
-                            onTouchStart={() => setIsPaused(true)}
-                            onTouchEnd={() => setIsPaused(false)}
+                            onMouseDown={() => { pressStartRef.current = Date.now(); setIsPaused(true); }}
+                            onMouseUp={() => {
+                                const held = Date.now() - pressStartRef.current;
+                                setIsPaused(false);
+                                if (held < 250) handlePrev();
+                            }}
+                            onTouchStart={() => { pressStartRef.current = Date.now(); setIsPaused(true); }}
+                            onTouchEnd={() => {
+                                const held = Date.now() - pressStartRef.current;
+                                setIsPaused(false);
+                                if (held < 250) handlePrev();
+                            }}
                         />
                         <div
                             className="absolute right-0 top-0 w-1/3 h-[85%] z-30 cursor-pointer"
-                            onClick={handleNext}
-                            onMouseDown={() => setIsPaused(true)}
-                            onMouseUp={() => setIsPaused(false)}
-                            onTouchStart={() => setIsPaused(true)}
-                            onTouchEnd={() => setIsPaused(false)}
+                            onMouseDown={() => { pressStartRef.current = Date.now(); setIsPaused(true); }}
+                            onMouseUp={() => {
+                                const held = Date.now() - pressStartRef.current;
+                                setIsPaused(false);
+                                if (held < 250) handleNext();
+                            }}
+                            onTouchStart={() => { pressStartRef.current = Date.now(); setIsPaused(true); }}
+                            onTouchEnd={() => {
+                                const held = Date.now() - pressStartRef.current;
+                                setIsPaused(false);
+                                if (held < 250) handleNext();
+                            }}
                         />
 
                         {currentStatus.type === 'text' ? (
@@ -365,8 +419,26 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                 onSubmit={handleReply}
                                 className="w-full max-w-2xl flex flex-col items-center gap-2"
                             >
-                                <div className="flex items-end gap-2 w-full animate-slide-up">
-                                    <IoChevronUp className="text-white/70 animate-bounce mx-auto mb-2 text-2xl cursor-pointer" onClick={() => document.querySelector('input.reply-input').focus()} />
+                                <div className="flex items-center justify-center gap-2 w-full">
+                                    {QUICK_REACTIONS.map((emoji) => (
+                                        <button
+                                            key={emoji}
+                                            type="button"
+                                            onClick={() => handleQuickReact(emoji)}
+                                            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/25 hover:scale-110 transition-all text-lg flex items-center justify-center"
+                                            aria-label={`React ${emoji}`}
+                                        >
+                                            {emoji}
+                                        </button>
+                                    ))}
+                                    <button
+                                        type="button"
+                                        aria-label="Focus reply input"
+                                        onClick={() => replyInputRef.current?.focus()}
+                                        className="ml-1 text-white/70 hover:text-white p-1"
+                                    >
+                                        <IoChevronUp className="text-xl" />
+                                    </button>
                                 </div>
                                 <div className="w-full flex items-center gap-2 relative">
                                     {replyStatus && (
@@ -375,6 +447,7 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                         </div>
                                     )}
                                     <input
+                                        ref={replyInputRef}
                                         type="text"
                                         placeholder="Type a reply..."
                                         className="reply-input w-full bg-[#202c33] text-white rounded-full px-6 py-3 border border-[#8696a0] focus:border-whatsapp-teal outline-none transition-colors placeholder:text-[#8696a0]"
@@ -384,7 +457,7 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                                         onBlur={() => setIsPaused(false)}
                                     />
                                     {replyText.trim() && (
-                                        <button type="submit" className="gossip-brand-gradient p-3 rounded-full text-white shadow-liquid hover:brightness-110 transition-all">
+                                        <button type="submit" aria-label="Send reply" className="gossip-brand-gradient p-3 rounded-full text-white shadow-liquid hover:brightness-110 transition-all">
                                             <IoPaperPlane />
                                         </button>
                                     )}
@@ -393,6 +466,32 @@ const StatusViewer = ({ statusGroup, onClose, allStatuses = [] }) => {
                         </div>
                     )}
                 </div>
+
+                <ConfirmModal
+                    isOpen={showDeleteConfirm}
+                    title="Delete status"
+                    message="Are you sure you want to delete this status update?"
+                    confirmText="Delete"
+                    isDestructive
+                    loading={deleting}
+                    onCancel={() => {
+                        setShowDeleteConfirm(false);
+                        setIsPaused(false);
+                    }}
+                    onConfirm={async () => {
+                        setDeleting(true);
+                        try {
+                            await deleteStatus(currentStatus.id);
+                            toast.success('Status deleted');
+                            setShowDeleteConfirm(false);
+                            onClose();
+                        } catch {
+                            toast.error('Failed to delete status');
+                        } finally {
+                            setDeleting(false);
+                        }
+                    }}
+                />
         </motion.div>
     );
 

@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { FaLock, FaEnvelope, FaShieldAlt, FaUserPlus, FaSignInAlt, FaGoogle } from "react-icons/fa";
 import { GossipLogo, LiquidIcon } from "../components/ui/LiquidIcon";
 import { supabase } from "../supabase";
-import { Sparkles, Video, Shield } from "lucide-react";
+import { Sparkles, Video, Shield, Eye, EyeOff } from "lucide-react";
 
 export default function Login() {
     const { currentUser, connectionError, loginWithEmail, signupWithEmail, loginWithGoogle } = useAuth();
@@ -18,14 +18,27 @@ export default function Login() {
             ? "register"
             : "login";
 
-    const [mode, setMode] = useState(initialMode); // 'login' | 'register' | 'admin' | 'forgot'
+    const [mode, setMode] = useState(initialMode); // 'login' | 'register' | 'admin' | 'forgot' | 'recovery'
     const [displayName, setDisplayName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
+    const [confirmPassword, setConfirmPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [status, setStatus] = useState({ error: "", success: "" });
 
     useEffect(() => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+            if (event === 'PASSWORD_RECOVERY') {
+                setMode('recovery');
+                setStatus({ error: '', success: 'Enter a new password for your account.' });
+            }
+        });
+        return () => subscription?.unsubscribe();
+    }, []);
+
+    useEffect(() => {
+        if (mode === 'recovery') return;
         if (currentUser && currentUser.claimsSettled) {
             const isAdmin =
                 !!currentUser.isAdmin ||
@@ -34,7 +47,7 @@ export default function Login() {
                 currentUser.role === "superAdmin";
             navigate(isAdmin ? "/admin" : "/", { replace: true });
         }
-    }, [currentUser, navigate]);
+    }, [currentUser, navigate, mode]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -42,7 +55,21 @@ export default function Login() {
         setStatus({ error: "", success: "" });
 
         try {
-            if (mode === "forgot") {
+            if (mode === "recovery") {
+                if (password.length < 6) {
+                    throw new Error("Password must be at least 6 characters.");
+                }
+                if (password !== confirmPassword) {
+                    throw new Error("Passwords do not match.");
+                }
+                const { error } = await supabase.auth.updateUser({ password });
+                if (error) throw error;
+                setStatus({ error: "", success: "Password updated! Redirecting..." });
+                setMode("login");
+                setPassword("");
+                setConfirmPassword("");
+                setTimeout(() => navigate("/", { replace: true }), 800);
+            } else if (mode === "forgot") {
                 const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
                     redirectTo: `${window.location.origin}/login`,
                 });
@@ -52,6 +79,12 @@ export default function Login() {
                     success: "Password reset link sent. Check your inbox to reset your password.",
                 });
             } else if (mode === "register") {
+                if (password.length < 6) {
+                    throw new Error("Password must be at least 6 characters.");
+                }
+                if (password !== confirmPassword) {
+                    throw new Error("Passwords do not match.");
+                }
                 await signupWithEmail(email, password, displayName);
                 setStatus({
                     error: "",
@@ -136,6 +169,8 @@ export default function Login() {
                                         ? "Create Account"
                                         : mode === "forgot"
                                         ? "Reset Password"
+                                        : mode === "recovery"
+                                        ? "Set New Password"
                                         : "Welcome back"}
                                 </h2>
                                 <p className="text-sm text-text-2">
@@ -145,6 +180,8 @@ export default function Login() {
                                         ? "Join Gossip today with email or Google."
                                         : mode === "forgot"
                                         ? "Enter your email to receive a password reset link."
+                                        : mode === "recovery"
+                                        ? "Choose a strong new password for your account."
                                         : "Sign in to continue to Gossip."}
                                 </p>
                             </div>
@@ -168,7 +205,7 @@ export default function Login() {
                             </div>
                         )}
 
-                        {mode !== "admin" && mode !== "forgot" && (
+                        {mode !== "admin" && mode !== "forgot" && mode !== "recovery" && (
                             <div className="space-y-4">
                                 <button
                                     type="button"
@@ -206,27 +243,31 @@ export default function Login() {
                                 </div>
                             )}
 
-                            <div className="space-y-1.5">
-                                <label className="text-xs font-semibold uppercase tracking-wider text-text-2">Email Address</label>
-                                <div className="relative">
-                                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-2">
-                                        <FaEnvelope className="w-4 h-4" />
+                            {mode !== "recovery" && (
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-semibold uppercase tracking-wider text-text-2">Email Address</label>
+                                    <div className="relative">
+                                        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-2">
+                                            <FaEnvelope className="w-4 h-4" />
+                                        </div>
+                                        <input
+                                            type="email"
+                                            required
+                                            value={email}
+                                            onChange={(e) => setEmail(e.target.value)}
+                                            className="block w-full pl-10 pr-3.5 py-3 border border-border/80 rounded-2xl bg-surface-elevated/60 focus:ring-2 focus:ring-primary/25 focus:border-primary outline-none text-sm"
+                                            placeholder="name@example.com"
+                                        />
                                     </div>
-                                    <input
-                                        type="email"
-                                        required
-                                        value={email}
-                                        onChange={(e) => setEmail(e.target.value)}
-                                        className="block w-full pl-10 pr-3.5 py-3 border border-border/80 rounded-2xl bg-surface-elevated/60 focus:ring-2 focus:ring-primary/25 focus:border-primary outline-none text-sm"
-                                        placeholder="name@example.com"
-                                    />
                                 </div>
-                            </div>
+                            )}
 
                             {mode !== "forgot" && (
                                 <div className="space-y-1.5">
                                     <div className="flex items-center justify-between">
-                                        <label className="text-xs font-semibold uppercase tracking-wider text-text-2">Password</label>
+                                        <label className="text-xs font-semibold uppercase tracking-wider text-text-2">
+                                            {mode === "recovery" ? "New Password" : "Password"}
+                                        </label>
                                         {mode === "login" && (
                                             <button
                                                 type="button"
@@ -245,14 +286,36 @@ export default function Login() {
                                             <FaLock className="w-4 h-4" />
                                         </div>
                                         <input
-                                            type="password"
+                                            type={showPassword ? "text" : "password"}
                                             required
                                             value={password}
                                             onChange={(e) => setPassword(e.target.value)}
-                                            className="block w-full pl-10 pr-3.5 py-3 border border-border/80 rounded-2xl bg-surface-elevated/60 focus:ring-2 focus:ring-primary/25 focus:border-primary outline-none text-sm"
+                                            className="block w-full pl-10 pr-10 py-3 border border-border/80 rounded-2xl bg-surface-elevated/60 focus:ring-2 focus:ring-primary/25 focus:border-primary outline-none text-sm"
                                             placeholder="••••••••"
                                         />
+                                        <button
+                                            type="button"
+                                            aria-label={showPassword ? "Hide password" : "Show password"}
+                                            onClick={() => setShowPassword((s) => !s)}
+                                            className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-text-2 hover:text-text-1"
+                                        >
+                                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                                        </button>
                                     </div>
+                                </div>
+                            )}
+
+                            {(mode === "register" || mode === "recovery") && (
+                                <div className="space-y-1.5">
+                                    <label className="text-xs font-semibold uppercase tracking-wider text-text-2">Confirm Password</label>
+                                    <input
+                                        type={showPassword ? "text" : "password"}
+                                        required
+                                        value={confirmPassword}
+                                        onChange={(e) => setConfirmPassword(e.target.value)}
+                                        className="block w-full px-3.5 py-3 border border-border/80 rounded-2xl bg-surface-elevated/60 focus:ring-2 focus:ring-primary/25 focus:border-primary outline-none text-sm"
+                                        placeholder="••••••••"
+                                    />
                                 </div>
                             )}
 
@@ -275,6 +338,8 @@ export default function Login() {
                                     </>
                                 ) : mode === "forgot" ? (
                                     <span>Send Reset Link</span>
+                                ) : mode === "recovery" ? (
+                                    <span>Update Password</span>
                                 ) : (
                                     <>
                                         <FaSignInAlt />

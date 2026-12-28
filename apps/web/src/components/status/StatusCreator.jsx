@@ -1,6 +1,7 @@
-import React, { useState, useRef } from 'react';
-import { FaTimes, FaPalette, FaSmile, FaPaperPlane, FaImage } from 'react-icons/fa';
-import { IoArrowBack, IoText, IoColorPalette } from 'react-icons/io5';
+import React, { useState, useRef, useEffect } from 'react';
+import toast from 'react-hot-toast';
+import { FaTimes, FaPaperPlane, FaImage } from 'react-icons/fa';
+import { IoText, IoColorPalette, IoLockClosed, IoPeople } from 'react-icons/io5';
 import { Button } from '../ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 import { postStatus } from '../../services/statusService';
@@ -17,27 +18,32 @@ const BACKGROUND_COLORS = [
 ];
 
 const FONTS = [
-    'font-sans',
-    'font-serif',
-    'font-mono',
-    'font-[cursive]', // Fallback
+    { className: 'font-sans', css: 'system-ui, sans-serif' },
+    { className: 'font-serif', css: 'Georgia, serif' },
+    { className: 'font-mono', css: 'ui-monospace, monospace' },
+    { className: 'font-[cursive]', css: 'cursive' },
 ];
 
-const StatusCreator = ({ onClose, onSuccess }) => {
+const MAX_CAPTION = 500;
+
+const StatusCreator = ({ onClose, onSuccess, initialMode = 'text' }) => {
     const { currentUser } = useAuth();
-    const [mode, setMode] = useState('text'); // 'text' or 'media'
+    const [mode, setMode] = useState(initialMode === 'media' ? 'media' : 'text');
     const [text, setText] = useState('');
     const [bgColor, setBgColor] = useState(BACKGROUND_COLORS[7]);
     const [fontIndex, setFontIndex] = useState(0);
+    const [privacy, setPrivacy] = useState('friends'); // 'friends' | 'only_me'
     const [mediaFile, setMediaFile] = useState(null);
     const [mediaPreview, setMediaPreview] = useState(null);
     const [caption, setCaption] = useState('');
     const [loading, setLoading] = useState(false);
     const fileInputRef = useRef(null);
 
-    const handleTextChange = (e) => {
-        setText(e.target.value);
-    };
+    useEffect(() => {
+        if (initialMode === 'media' && !mediaFile) {
+            fileInputRef.current?.click();
+        }
+    }, [initialMode, mediaFile]);
 
     const toggleColor = () => {
         const currentIndex = BACKGROUND_COLORS.indexOf(bgColor);
@@ -49,8 +55,12 @@ const StatusCreator = ({ onClose, onSuccess }) => {
         setFontIndex((prev) => (prev + 1) % FONTS.length);
     };
 
+    const togglePrivacy = () => {
+        setPrivacy((prev) => (prev === 'friends' ? 'only_me' : 'friends'));
+    };
+
     const handleFileSelect = (e) => {
-        const file = e.target.files[0];
+        const file = e.target.files?.[0];
         if (file) {
             setMediaFile(file);
             const reader = new FileReader();
@@ -68,19 +78,25 @@ const StatusCreator = ({ onClose, onSuccess }) => {
 
         setLoading(true);
         try {
+            const options = { font: FONTS[fontIndex].css, privacy };
             if (mode === 'text') {
-                await postStatus(currentUser, 'text', text, null, bgColor);
+                await postStatus(currentUser, 'text', text, '', bgColor, options);
             } else {
-                await postStatus(currentUser, mediaFile.type.startsWith('video') ? 'video' : 'image', mediaFile, caption);
+                await postStatus(
+                    currentUser,
+                    mediaFile.type.startsWith('video') ? 'video' : 'image',
+                    mediaFile,
+                    caption.slice(0, MAX_CAPTION),
+                    '',
+                    { privacy }
+                );
             }
-            // Auto-dismissal and success feedback
-            setTimeout(() => {
-                onSuccess();
-                onClose();
-            }, 500);
+            toast.success('Status posted!');
+            onSuccess?.();
+            onClose?.();
         } catch (error) {
             console.error("Failed to post status:", error);
-            alert("Failed to post status. Please try again.");
+            toast.error(error?.message || "Failed to post status. Please try again.");
         } finally {
             setLoading(false);
         }
@@ -90,20 +106,32 @@ const StatusCreator = ({ onClose, onSuccess }) => {
         <div className="fixed inset-0 bg-black z-[200] flex flex-col items-center justify-center">
             {/* Header / Controls */}
             <div className="absolute top-0 left-0 right-0 p-4 flex justify-between items-center z-10 bg-gradient-to-b from-black/50 to-transparent">
-                <Button variant="ghost" size="icon" onClick={onClose} className="text-white hover:bg-white/10 rounded-full">
+                <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close" className="text-white hover:bg-white/10 rounded-full">
                     <FaTimes className="w-6 h-6" />
                 </Button>
 
-                {mode === 'text' && (
-                    <div className="flex gap-4">
-                        <Button variant="ghost" size="icon" onClick={toggleFont} className="text-white hover:bg-white/10 rounded-full" title="Change Font">
-                            <IoText className="w-6 h-6" />
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={toggleColor} className="text-white hover:bg-white/10 rounded-full" title="Change Background">
-                            <IoColorPalette className="w-6 h-6" />
-                        </Button>
-                    </div>
-                )}
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={togglePrivacy}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-medium transition-colors"
+                        title="Toggle status visibility"
+                    >
+                        {privacy === 'only_me' ? <IoLockClosed className="w-3.5 h-3.5" /> : <IoPeople className="w-3.5 h-3.5" />}
+                        <span>{privacy === 'only_me' ? 'Only me' : 'Friends'}</span>
+                    </button>
+
+                    {mode === 'text' && (
+                        <>
+                            <Button variant="ghost" size="icon" onClick={toggleFont} className="text-white hover:bg-white/10 rounded-full" title="Change Font" aria-label="Change font">
+                                <IoText className="w-6 h-6" />
+                            </Button>
+                            <Button variant="ghost" size="icon" onClick={toggleColor} className="text-white hover:bg-white/10 rounded-full" title="Change Background" aria-label="Change background color">
+                                <IoColorPalette className="w-6 h-6" />
+                            </Button>
+                        </>
+                    )}
+                </div>
             </div>
 
             {/* Content Area */}
@@ -111,9 +139,9 @@ const StatusCreator = ({ onClose, onSuccess }) => {
                 {mode === 'text' ? (
                     <textarea
                         value={text}
-                        onChange={handleTextChange}
+                        onChange={(e) => setText(e.target.value)}
                         placeholder="Type a status..."
-                        className={`w-full max-w-2xl p-8 bg-transparent text-white text-center text-3xl md:text-5xl border-none outline-none resize-none placeholder:text-white/50 ${FONTS[fontIndex]}`}
+                        className={`w-full max-w-2xl p-8 bg-transparent text-white text-center text-3xl md:text-5xl border-none outline-none resize-none placeholder:text-white/50 ${FONTS[fontIndex].className}`}
                         autoFocus
                         maxLength={700}
                     />
@@ -137,24 +165,30 @@ const StatusCreator = ({ onClose, onSuccess }) => {
             </div>
 
             {/* Footer / Input */}
-            <div className="w-full bg-black/80 backdrop-blur-md p-4 flex items-center gap-4 z-10 pb-safe">
+            <div className="w-full bg-black/80 backdrop-blur-md p-4 flex items-center gap-3 z-10 pb-safe">
                 {mode === 'media' && (
-                    <input
-                        type="text"
-                        value={caption}
-                        onChange={(e) => setCaption(e.target.value)}
-                        placeholder="Add a caption..."
-                        className="flex-1 bg-white/10 text-white rounded-full px-4 py-3 outline-none focus:bg-white/20 transition-colors"
-                    />
+                    <div className="flex-1 flex items-center bg-white/10 rounded-full px-4 py-2.5 gap-2">
+                        <input
+                            type="text"
+                            value={caption}
+                            maxLength={MAX_CAPTION}
+                            onChange={(e) => setCaption(e.target.value)}
+                            placeholder="Add a caption..."
+                            className="flex-1 bg-transparent text-white outline-none text-sm"
+                        />
+                        <span className="text-[11px] text-white/50 tabular-nums shrink-0">
+                            {caption.length}/{MAX_CAPTION}
+                        </span>
+                    </div>
                 )}
 
-                {/* Media Toggle (only visible in text mode or if cancelling media) */}
                 {mode === 'text' && (
                     <Button
                         variant="ghost"
                         size="icon"
                         className="text-white/80 hover:text-white"
                         onClick={() => fileInputRef.current?.click()}
+                        aria-label="Attach photo or video"
                     >
                         <FaImage className="w-6 h-6" />
                     </Button>
@@ -170,7 +204,8 @@ const StatusCreator = ({ onClose, onSuccess }) => {
 
                 <Button
                     onClick={handleSubmit}
-                    className="ml-auto bg-whatsapp-teal hover:bg-whatsapp-dark text-white rounded-full w-12 h-12 flex items-center justify-center shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                    aria-label="Post status"
+                    className="ml-auto gossip-brand-gradient hover:brightness-110 text-white rounded-full w-12 h-12 flex items-center justify-center shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={loading || (mode === 'text' && !text.trim()) || (mode === 'media' && !mediaFile)}
                 >
                     {loading ? (

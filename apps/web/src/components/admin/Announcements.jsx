@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
 import { useAuth } from '../../contexts/AuthContext';
 import { Pagination } from '../ui/Pagination';
@@ -86,9 +87,10 @@ export const Announcements = () => {
             setTitle('');
             setBody('');
             setShowComposer(false);
+            toast.success('Announcement published');
             fetchAnnouncements();
         } catch (err) {
-            alert('Failed to publish announcement: ' + err.message);
+            toast.error('Failed to publish announcement: ' + err.message);
         } finally {
             setSubmitting(false);
         }
@@ -98,9 +100,10 @@ export const Announcements = () => {
     const handleToggleActive = async (item) => {
         try {
             await adminService.updateAnnouncement(item.id, { is_active: !item.is_active }, currentUser);
+            toast.success(item.is_active ? 'Announcement archived' : 'Announcement activated');
             fetchAnnouncements();
         } catch (err) {
-            alert('Status update failed: ' + err.message);
+            toast.error('Status update failed: ' + err.message);
         }
     };
 
@@ -116,9 +119,10 @@ export const Announcements = () => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
                     await adminService.deleteAnnouncement(item.id, currentUser);
+                    toast.success('Announcement deleted');
                     fetchAnnouncements();
                 } catch (err) {
-                    alert('Deletion failed: ' + err.message);
+                    toast.error('Deletion failed: ' + err.message);
                 }
             }
         });
@@ -139,9 +143,10 @@ export const Announcements = () => {
                 try {
                     await adminService.bulkDeleteAnnouncements(ids, currentUser);
                     setSelectedIds(new Set());
+                    toast.success(`Deleted ${ids.length} announcements`);
                     fetchAnnouncements();
                 } catch (err) {
-                    alert('Bulk delete failed: ' + err.message);
+                    toast.error('Bulk delete failed: ' + err.message);
                 } finally {
                     setProcessing(false);
                 }
@@ -274,6 +279,7 @@ export const Announcements = () => {
                                 >
                                     <option value="normal">Normal</option>
                                     <option value="high">High Priority</option>
+                                    <option value="urgent">Urgent</option>
                                 </select>
                             </div>
                         </div>
@@ -291,7 +297,7 @@ export const Announcements = () => {
                             <button
                                 type="button"
                                 onClick={() => setShowComposer(false)}
-                                className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                                className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                             >
                                 Cancel
                             </button>

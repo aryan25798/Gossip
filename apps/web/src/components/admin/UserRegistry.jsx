@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
 import { useAuth } from '../../contexts/AuthContext';
 import { Pagination } from '../ui/Pagination';
@@ -132,9 +133,10 @@ export const UserRegistry = ({ onOpenDossier }) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
                     await adminService.banUser(user.id, willBan, currentUser);
+                    toast.success(willBan ? 'User banned' : 'User unbanned');
                     fetchUsers();
                 } catch (err) {
-                    alert('Action failed: ' + err.message);
+                    toast.error('Action failed: ' + err.message);
                 }
             }
         });
@@ -154,10 +156,10 @@ export const UserRegistry = ({ onOpenDossier }) => {
                 setProcessingText('Executing atomic account erasure...');
                 try {
                     await adminService.eraseUser(user.id, currentUser);
-                    alert(`Account ${user.email} successfully purged.`);
+                    toast.success(`Account ${user.email} successfully purged.`);
                     fetchUsers();
                 } catch (err) {
-                    alert('Erasure failed: ' + err.message);
+                    toast.error('Erasure failed: ' + err.message);
                 } finally {
                     setBulkProcessing(false);
                 }
@@ -181,9 +183,10 @@ export const UserRegistry = ({ onOpenDossier }) => {
                 try {
                     await adminService.bulkBanUsers(ids, willBan, currentUser);
                     setSelectedIds(new Set());
+                    toast.success(`${willBan ? 'Banned' : 'Restored'} ${ids.length} accounts`);
                     fetchUsers();
                 } catch (err) {
-                    alert('Bulk action failed: ' + err.message);
+                    toast.error('Bulk action failed: ' + err.message);
                 } finally {
                     setBulkProcessing(false);
                 }
@@ -206,11 +209,11 @@ export const UserRegistry = ({ onOpenDossier }) => {
                 setProcessingText(`Erasing ${ids.length} accounts in batch...`);
                 try {
                     const result = await adminService.bulkEraseUsers(ids, currentUser);
-                    alert(`Bulk Erasure Complete: ${result.success_count} succeeded, ${result.fail_count} failed.`);
+                    toast.success(`Bulk Erasure Complete: ${result.success_count} succeeded, ${result.fail_count} failed.`);
                     setSelectedIds(new Set());
                     fetchUsers();
                 } catch (err) {
-                    alert('Bulk erasure failed: ' + err.message);
+                    toast.error('Bulk erasure failed: ' + err.message);
                 } finally {
                     setBulkProcessing(false);
                 }
@@ -234,7 +237,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
         const encodedUri = encodeURI(csvContent);
         const link = document.createElement('a');
         link.setAttribute('href', encodedUri);
-        link.setAttribute('download', `novachat_users_page_${page}.csv`);
+        link.setAttribute('download', `gossip_users_page_${page}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);

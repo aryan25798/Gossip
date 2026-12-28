@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import toast from 'react-hot-toast';
 import { useAuth } from './AuthContext';
 import { supabase } from '../supabase';
 import { soundService } from '../services/SoundService';
@@ -42,6 +43,23 @@ export function CallProvider({ children }) {
     const [callNotice, setCallNotice] = useState(null);
     const [canSwitchCamera, setCanSwitchCamera] = useState(true);
     const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
+    const [isSpeakerOn, setIsSpeakerOn] = useState(true);
+    const [availableDevices, setAvailableDevices] = useState({ audioInputs: [], videoInputs: [], audioOutputs: [] });
+    const [selectedDevices, setSelectedDevices] = useState({ audioInputId: '', videoInputId: '', audioOutputId: '' });
+
+    const refreshDevices = useCallback(async () => {
+        if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+        try {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            setAvailableDevices({
+                audioInputs: devices.filter((d) => d.kind === 'audioinput'),
+                videoInputs: devices.filter((d) => d.kind === 'videoinput'),
+                audioOutputs: devices.filter((d) => d.kind === 'audiooutput'),
+            });
+        } catch {
+            // ignore enumeration errors
+        }
+    }, []);
 
     const videoQualityRef = useRef('auto');
     const noticeTimerRef = useRef(null);
@@ -206,6 +224,7 @@ export function CallProvider({ children }) {
         setCallNotice(null);
         setCanSwitchCamera(true);
         setIsSwitchingCamera(false);
+        setIsSpeakerOn(true);
     }, []);
 
     /**
@@ -357,6 +376,7 @@ export function CallProvider({ children }) {
                         .then(() => {
                             sendSignalingMessage(targetUserId, 'call_reconnect', {
                                 callId,
+                                callerId: currentUser?.id || currentUser?.uid,
                                 offerSdp: pc.localDescription
                             });
                         })
@@ -371,18 +391,20 @@ export function CallProvider({ children }) {
             }
         };
 
-        // 4. ICE Connection State Monitor (Fallback diagnostics)
+        // 4. ICE Connection State Monitor (Fallback diagnostics & recovery)
         pc.oniceconnectionstatechange = () => {
             const iceState = pc.iceConnectionState;
             console.log('[WebRTC] ICE connection state:', iceState);
             if (iceState === 'disconnected') {
                 setCallState(prev => prev ? { ...prev, connectionState: 'reconnecting' } : null);
+            } else if (iceState === 'connected' || iceState === 'completed') {
+                setCallState(prev => prev ? { ...prev, connectionState: 'connected' } : null);
             }
         };
 
         pcRef.current = pc;
         return pc;
-    }, [endCall, cleanupResources, sendSignalingMessage]);
+    }, [endCall, cleanupResources, sendSignalingMessage, currentUser]);
 
     /**
      * Start WebRTC network statistics polling
@@ -432,7 +454,7 @@ export function CallProvider({ children }) {
                 // Ignore stats errors during renegotiation
             }
         }, 2000);
-    }, []);
+    }, [syncLocalTrackStats]);
 
     /**
      * Start an Outgoing Call (Voice or Video)
@@ -446,7 +468,7 @@ export function CallProvider({ children }) {
         const targetId = user.id || user.uid;
         const currentUserId = currentUser.id || currentUser.uid;
         if (!targetId || !currentUserId) {
-            alert('Cannot initiate call: missing participant ID.');
+            toast.error('Cannot initiate call: missing participant ID.');
             return;
         }
 
@@ -473,16 +495,17 @@ export function CallProvider({ children }) {
                     localStream = await navigator.mediaDevices.getUserMedia(getMediaConstraints('voice'));
                     callType = 'voice';
                 } catch {
-                    alert('Microphone and camera access were denied or unavailable.');
+                    toast.error('Microphone and camera access were denied or unavailable.');
                     return;
                 }
             } else {
-                alert('Microphone access was denied or unavailable.');
+                toast.error('Microphone access was denied or unavailable.');
                 return;
             }
         }
 
         localStreamRef.current = localStream;
+        void refreshDevices();
 
         // 2. Create Database Call Record in Supabase
         let dbId = null;
@@ -596,7 +619,7 @@ export function CallProvider({ children }) {
             }
         }, 35000);
 
-    }, [currentUser, createPeerConnection, sendSignalingMessage, endCall]);
+    }, [currentUser, createPeerConnection, sendSignalingMessage, endCall, syncLocalTrackStats, refreshDevices]);
 
     /**
      * Accept an Incoming Call
@@ -632,18 +655,19 @@ export function CallProvider({ children }) {
                 try {
                     localStream = await navigator.mediaDevices.getUserMedia(getMediaConstraints('voice'));
                 } catch {
-                    alert('Could not access microphone or camera.');
+                    toast.error('Could not access microphone or camera.');
                     rejectCall();
                     return;
                 }
             } else {
-                alert('Could not access microphone.');
+                toast.error('Could not access microphone.');
                 rejectCall();
                 return;
             }
         }
 
         localStreamRef.current = localStream;
+        void refreshDevices();
 
         // 2. Initialize Peer Connection
         const pc = createPeerConnection(targetId, callId);
@@ -692,7 +716,7 @@ export function CallProvider({ children }) {
             console.error('[Call] Error during answer negotiation:', sdpErr);
             endCall('negotiation_failed');
         }
-    }, [createPeerConnection, sendSignalingMessage, startStatsPolling, rejectCall, endCall]);
+    }, [createPeerConnection, sendSignalingMessage, startStatsPolling, rejectCall, endCall, syncLocalTrackStats, refreshDevices]);
 
     /**
      * Mute / Unmute Microphone
@@ -717,6 +741,85 @@ export function CallProvider({ children }) {
         });
         setIsVideoEnabled(newVideoEnabled);
     }, [isVideoEnabled]);
+
+    /**
+     * Toggle Speakerphone / Output Volume
+     */
+    const toggleSpeaker = useCallback(() => {
+        setIsSpeakerOn((prev) => {
+            const next = !prev;
+            if (remoteAudioRef.current) {
+                remoteAudioRef.current.muted = !next;
+            }
+            if (remoteVideoRef.current) {
+                remoteVideoRef.current.muted = !next;
+            }
+            return next;
+        });
+    }, []);
+
+    const selectAudioInput = useCallback(async (deviceId) => {
+        if (!deviceId || !localStreamRef.current || !pcRef.current) return;
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId } }, video: false });
+            const newTrack = stream.getAudioTracks()[0];
+            if (!newTrack) return;
+            newTrack.enabled = !isMuted;
+            const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'audio');
+            if (sender) await sender.replaceTrack(newTrack);
+            localStreamRef.current.getAudioTracks().forEach((t) => {
+                localStreamRef.current.removeTrack(t);
+                t.stop();
+            });
+            localStreamRef.current.addTrack(newTrack);
+            setSelectedDevices((prev) => ({ ...prev, audioInputId: deviceId }));
+            toast.success('Microphone updated');
+        } catch {
+            toast.error('Failed to switch microphone');
+        }
+    }, [isMuted]);
+
+    const selectVideoInput = useCallback(async (deviceId) => {
+        if (!deviceId || !localStreamRef.current || !pcRef.current) return;
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: buildVideoConstraints({ quality: videoQualityRef.current, deviceId }),
+            });
+            const newTrack = stream.getVideoTracks()[0];
+            if (!newTrack) return;
+            newTrack.enabled = isVideoEnabled;
+            const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video');
+            if (sender) await sender.replaceTrack(newTrack);
+            localStreamRef.current.getVideoTracks().forEach((t) => {
+                localStreamRef.current.removeTrack(t);
+                t.stop();
+            });
+            localStreamRef.current.addTrack(newTrack);
+            if (localVideoRef.current) localVideoRef.current.srcObject = localStreamRef.current;
+            syncLocalTrackStats(localStreamRef.current);
+            setSelectedDevices((prev) => ({ ...prev, videoInputId: deviceId }));
+            toast.success('Camera updated');
+        } catch {
+            toast.error('Failed to switch camera');
+        }
+    }, [isVideoEnabled, syncLocalTrackStats]);
+
+    const selectAudioOutput = useCallback(async (deviceId) => {
+        if (!deviceId) return;
+        const el = remoteAudioRef.current;
+        if (!el || typeof el.setSinkId !== 'function') {
+            toast('Output switching is not supported in this browser');
+            return;
+        }
+        try {
+            await el.setSinkId(deviceId);
+            setSelectedDevices((prev) => ({ ...prev, audioOutputId: deviceId }));
+            toast.success('Speaker output updated');
+        } catch {
+            toast.error('Failed to switch audio output');
+        }
+    }, []);
 
     /**
      * Flip Camera between Front ('user') and Rear ('environment') cleanly without dropping audio or call
@@ -1078,7 +1181,7 @@ export function CallProvider({ children }) {
                 console.log('[CallSignaling] Recipient is currently busy.');
                 soundService.stop();
                 soundService.play('end');
-                alert('The user is currently on another call.');
+                toast.error('The user is currently on another call.');
                 cleanupResources();
                 setCallState(null);
             })
@@ -1140,6 +1243,13 @@ export function CallProvider({ children }) {
         callNotice,
         canSwitchCamera,
         isSwitchingCamera,
+        isSpeakerOn,
+        toggleSpeaker,
+        availableDevices,
+        selectedDevices,
+        selectAudioInput,
+        selectVideoInput,
+        selectAudioOutput,
     }), [
         callState,
         startCall,
@@ -1157,6 +1267,13 @@ export function CallProvider({ children }) {
         callNotice,
         canSwitchCamera,
         isSwitchingCamera,
+        isSpeakerOn,
+        toggleSpeaker,
+        availableDevices,
+        selectedDevices,
+        selectAudioInput,
+        selectVideoInput,
+        selectAudioOutput,
     ]);
 
     return (
@@ -1191,6 +1308,13 @@ export function CallProvider({ children }) {
                     callNotice={callNotice}
                     canSwitchCamera={canSwitchCamera}
                     isSwitchingCamera={isSwitchingCamera}
+                    isSpeakerOn={isSpeakerOn}
+                    onToggleSpeaker={toggleSpeaker}
+                    availableDevices={availableDevices}
+                    selectedDevices={selectedDevices}
+                    onSelectAudioInput={selectAudioInput}
+                    onSelectVideoInput={selectVideoInput}
+                    onSelectAudioOutput={selectAudioOutput}
                 />
             )}
         </CallContext.Provider>

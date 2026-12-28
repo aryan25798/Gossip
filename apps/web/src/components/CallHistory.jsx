@@ -1,9 +1,9 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Phone, Video, ArrowDownLeft, ArrowUpRight, PhoneMissed } from "lucide-react";
 import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { useCall } from "../contexts/CallContext";
-import { BsTelephone, BsCameraVideo, BsArrowDownLeft, BsArrowUpRight } from "react-icons/bs";
 import { Avatar } from "./ui/Avatar";
 import { Button } from "./ui/Button";
 import { Pagination } from "./ui/Pagination";
@@ -12,6 +12,7 @@ import { format } from "date-fns";
 export default function CallHistory() {
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(15);
+    const [filter, setFilter] = useState("all");
 
     const { currentUser } = useAuth();
     const { startCall } = useCall();
@@ -37,6 +38,7 @@ export default function CallHistory() {
             const items = (data || []).map(item => ({
                 id: item.id,
                 direction: item.caller_id === userId ? 'outgoing' : 'incoming',
+                type: item.type || 'audio',
                 callerId: item.caller_id,
                 receiverId: item.receiver_id,
                 callerName: item.caller_name || 'User',
@@ -52,7 +54,16 @@ export default function CallHistory() {
         }
     });
 
-    const history = callData?.items || [];
+    const history = useMemo(() => {
+        const items = callData?.items || [];
+        if (filter === "missed") {
+            return items.filter(
+                (i) => i.status === "missed" || i.status === "rejected" || i.status === "cancelled" || (i.status === "ringing" && i.direction === "incoming")
+            );
+        }
+        return items;
+    }, [callData?.items, filter]);
+
     const totalCount = callData?.totalCount || 0;
 
     const formatCallTime = (ts) => {
@@ -81,94 +92,123 @@ export default function CallHistory() {
         startCall(otherUser, type);
     };
 
-    if (loading && history.length === 0) {
+    if (loading && !callData) {
         return (
             <div className="flex-1 p-6 space-y-3">
                 {[1, 2, 3, 4, 5].map(i => (
-                    <div key={i} className="h-16 bg-slate-100 dark:bg-slate-800/50 rounded-xl animate-pulse" />
+                    <div key={i} className="h-16 bg-surface-elevated/60 rounded-xl animate-pulse" />
                 ))}
-            </div>
-        );
-    }
-
-    if (history.length === 0) {
-        return (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-muted-foreground">
-                <div className="bg-muted p-4 rounded-full mb-4">
-                    <BsTelephone className="w-8 h-8 opacity-50" />
-                </div>
-                <p>No recent calls</p>
-                <p className="text-xs mt-1">Start a call from your contacts list.</p>
             </div>
         );
     }
 
     return (
         <div className="flex-1 flex flex-col h-full overflow-hidden">
-            <div className="flex-1 overflow-y-auto custom-scrollbar p-2">
-                <div className="max-w-3xl mx-auto w-full">
-                    {history.map(item => {
-                        const isMissed = item.status === 'missed' || (item.status === 'ringing' && item.direction === 'incoming');
-                        const isOutgoing = item.direction === 'outgoing';
-                        const otherName = isOutgoing ? item.receiverName : item.callerName;
-                        const otherPhoto = isOutgoing ? item.receiverPhoto : item.callerPhoto;
-
-                        return (
-                            <div key={item.id} className="flex items-center gap-4 p-3 hover:bg-surface-elevated transition-all rounded-xl cursor-pointer group mb-1 border border-transparent hover:border-border/30 hover:shadow-sm">
-                                <Avatar src={otherPhoto} alt={otherName} size="md" />
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2">
-                                        <h4 className="font-semibold text-sm truncate text-foreground">{otherName}</h4>
-                                        {isMissed && <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-500 font-bold uppercase tracking-wider">Missed</span>}
-                                    </div>
-                                    <div className="flex items-center gap-2 text-xs text-muted-foreground mt-0.5">
-                                        {isOutgoing ? (
-                                            <BsArrowUpRight className="text-emerald-500 shrink-0" size={12} />
-                                        ) : (
-                                            <BsArrowDownLeft className={isMissed ? "text-rose-500 shrink-0" : "text-emerald-500 shrink-0"} size={12} />
-                                        )}
-                                        <span>{isOutgoing ? 'Outgoing' : 'Incoming'}</span>
-                                        <span>•</span>
-                                        <span>{formatCallTime(item.timestamp)}</span>
-                                        {item.duration > 0 && (
-                                            <>
-                                                <span>•</span>
-                                                <span>{formatDuration(item.duration)}</span>
-                                            </>
-                                        )}
-                                    </div>
-                                </div>
-                                <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
-                                    <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        className="h-9 w-9 text-muted-foreground hover:text-emerald-500 hover:bg-emerald-500/10"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleCallAction(item, 'audio');
-                                        }}
-                                        title="Audio Call"
-                                    >
-                                        <BsTelephone size={15} />
-                                    </Button>
-                                    <Button
-                                        size="icon"
-                                        variant="ghost"
-                                        className="h-9 w-9 text-muted-foreground hover:text-indigo-500 hover:bg-indigo-500/10"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleCallAction(item, 'video');
-                                        }}
-                                        title="Video Call"
-                                    >
-                                        <BsCameraVideo size={16} />
-                                    </Button>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
+            {/* Filter Pills */}
+            <div className="px-4 pt-3 pb-2 flex items-center gap-2 shrink-0">
+                {["all", "missed"].map((tab) => (
+                    <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setFilter(tab)}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-semibold capitalize transition-colors ${
+                            filter === tab
+                                ? "bg-primary text-white shadow-sm"
+                                : "bg-surface-elevated text-text-2 hover:text-text-1"
+                        }`}
+                    >
+                        {tab === "all" ? "All Calls" : "Missed"}
+                    </button>
+                ))}
             </div>
+
+            {history.length === 0 ? (
+                <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-text-2">
+                    <div className="bg-surface-elevated p-4 rounded-2xl mb-4">
+                        {filter === "missed" ? <PhoneMissed className="w-8 h-8 opacity-50" /> : <Phone className="w-8 h-8 opacity-50" />}
+                    </div>
+                    <p className="font-medium text-text-1">{filter === "missed" ? "No missed calls" : "No recent calls"}</p>
+                    <p className="text-xs mt-1">{filter === "missed" ? "You're all caught up." : "Start a call from your contacts list."}</p>
+                </div>
+            ) : (
+                <div className="flex-1 overflow-y-auto custom-scrollbar p-2">
+                    <div className="max-w-3xl mx-auto w-full">
+                        {history.map(item => {
+                            const isMissed = item.status === 'missed' || (item.status === 'ringing' && item.direction === 'incoming');
+                            const isRejected = item.status === 'rejected';
+                            const isCancelled = item.status === 'cancelled';
+                            const isAlert = isMissed || isRejected || isCancelled;
+                            const isOutgoing = item.direction === 'outgoing';
+                            const otherName = isOutgoing ? item.receiverName : item.callerName;
+                            const otherPhoto = isOutgoing ? item.receiverPhoto : item.callerPhoto;
+                            const badgeLabel = isMissed ? 'Missed' : isRejected ? 'Declined' : isCancelled ? 'Cancelled' : null;
+
+                            return (
+                                <div key={item.id} className="flex items-center gap-4 p-3 hover:bg-surface-elevated transition-all rounded-xl cursor-pointer group mb-1 border border-transparent hover:border-border/30 hover:shadow-sm">
+                                    <Avatar src={otherPhoto} alt={otherName} size="md" />
+                                    <div className="flex-1 min-w-0">
+                                        <div className="flex items-center gap-2">
+                                            <h4 className={`font-semibold text-sm truncate ${isAlert ? "text-rose-500" : "text-text-1"}`}>{otherName}</h4>
+                                            {badgeLabel && (
+                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-500 font-bold uppercase tracking-wider">
+                                                    {badgeLabel}
+                                                </span>
+                                            )}
+                                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface-elevated text-text-2 font-medium capitalize">
+                                                {item.type === 'video' ? 'Video' : 'Voice'}
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-2 text-xs text-text-2 mt-0.5">
+                                            {isOutgoing ? (
+                                                <ArrowUpRight className={isAlert ? "text-rose-500 shrink-0" : "text-emerald-500 shrink-0"} size={13} />
+                                            ) : (
+                                                <ArrowDownLeft className={isAlert ? "text-rose-500 shrink-0" : "text-emerald-500 shrink-0"} size={13} />
+                                            )}
+                                            <span>{isOutgoing ? 'Outgoing' : 'Incoming'}</span>
+                                            <span>•</span>
+                                            <span>{formatCallTime(item.timestamp)}</span>
+                                            {item.duration > 0 && (
+                                                <>
+                                                    <span>•</span>
+                                                    <span>{formatDuration(item.duration)}</span>
+                                                </>
+                                            )}
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-1 opacity-100 md:opacity-80 md:group-hover:opacity-100 transition-opacity">
+                                        <Button
+                                            size="icon"
+                                            variant="ghost"
+                                            className="h-9 w-9 text-text-2 hover:text-emerald-500 hover:bg-emerald-500/10"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleCallAction(item, 'audio');
+                                            }}
+                                            title="Audio Call"
+                                            aria-label={`Audio call ${otherName}`}
+                                        >
+                                            <Phone size={15} />
+                                        </Button>
+                                        <Button
+                                            size="icon"
+                                            variant="ghost"
+                                            className="h-9 w-9 text-text-2 hover:text-indigo-500 hover:bg-indigo-500/10"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleCallAction(item, 'video');
+                                            }}
+                                            title="Video Call"
+                                            aria-label={`Video call ${otherName}`}
+                                        >
+                                            <Video size={16} />
+                                        </Button>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
 
             {/* Pagination Controls */}
             {totalCount > pageSize && (

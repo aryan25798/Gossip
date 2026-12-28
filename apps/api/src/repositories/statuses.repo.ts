@@ -27,7 +27,7 @@ export function createStatusesRepository(supabase: SupabaseBackend) {
             const client = supabase.getAdminClient();
             const { data, error } = await client
                 .from('user_statuses')
-                .select('id, user_id, expires_at, viewed_by')
+                .select('*')
                 .eq('id', statusId)
                 .maybeSingle();
 
@@ -37,29 +37,50 @@ export function createStatusesRepository(supabase: SupabaseBackend) {
 
         async createStatus(
             userId: string,
-            input: { type: 'text' | 'image' | 'video'; content: string; caption?: string; background?: string | null }
+            input: {
+                type: 'text' | 'image' | 'video';
+                content: string;
+                caption?: string;
+                background?: string | null;
+                font?: string | null;
+                privacy?: 'friends' | 'only_me';
+            }
         ) {
             const client = supabase.getAdminClient();
             const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
-            const { data, error } = await client
+            const basePayload = {
+                user_id: userId,
+                type: input.type,
+                media_type: input.type,
+                content: input.content,
+                content_url: input.content,
+                caption: input.caption || '',
+                background: input.type === 'text' ? input.background || '#075e54' : null,
+                expires_at: expiresAt,
+                viewed_by: [],
+            };
+
+            const extended = await client
                 .from('user_statuses')
                 .insert({
-                    user_id: userId,
-                    type: input.type,
-                    media_type: input.type,
-                    content: input.content,
-                    content_url: input.content,
-                    caption: input.caption || '',
-                    background: input.type === 'text' ? input.background || '#075e54' : null,
-                    expires_at: expiresAt,
-                    viewed_by: [],
+                    ...basePayload,
+                    ...(input.font ? { font: input.font } : {}),
+                    ...(input.privacy ? { privacy: input.privacy } : {}),
                 })
                 .select('*')
                 .single();
 
-            if (error) throw error;
-            return data;
+            if (!extended.error) return extended.data;
+
+            const code = (extended.error as { code?: string })?.code || '';
+            const msg = String(extended.error.message || '');
+            if (code === '42703' || code === 'PGRST204' || /column|could not find/i.test(msg)) {
+                const fallback = await client.from('user_statuses').insert(basePayload).select('*').single();
+                if (fallback.error) throw fallback.error;
+                return fallback.data;
+            }
+            throw extended.error;
         },
 
         async recordView(
@@ -93,6 +114,35 @@ export function createStatusesRepository(supabase: SupabaseBackend) {
 
             if (error) throw error;
             return updated;
+        },
+
+        async toggleReaction(statusId: string, userId: string, emoji: string): Promise<{ reactions: Record<string, string>; supported: boolean }> {
+            const existing = await this.findById(statusId);
+            const rawReactions =
+                existing && typeof (existing as Record<string, unknown>).reactions === 'object' && (existing as Record<string, unknown>).reactions !== null
+                    ? { ...((existing as Record<string, unknown>).reactions as Record<string, string>) }
+                    : {};
+
+            if (rawReactions[userId] === emoji) {
+                delete rawReactions[userId];
+            } else {
+                rawReactions[userId] = emoji;
+            }
+
+            const client = supabase.getAdminClient();
+            const { error } = await client
+                .from('user_statuses')
+                .update({ reactions: rawReactions })
+                .eq('id', statusId);
+            if (error) {
+                const code = (error as { code?: string })?.code || '';
+                const msg = String(error.message || '');
+                if (code === '42703' || code === 'PGRST204' || /column|could not find/i.test(msg)) {
+                    return { reactions: {}, supported: false };
+                }
+                throw error;
+            }
+            return { reactions: rawReactions, supported: true };
         },
 
         async deleteOwnStatus(statusId: string, userId: string): Promise<boolean> {

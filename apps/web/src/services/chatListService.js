@@ -36,15 +36,24 @@ export const subscribeToUserChats = (userId, callback, _limitCount = 30) => {
         }
     };
 
+    let debounceTimer = null;
+    const scheduleLoadChats = () => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+            debounceTimer = null;
+            if (isSubscribed) loadChats();
+        }, 400);
+    };
+
     const handleVisibilityChange = () => {
         if (typeof document !== 'undefined' && document.visibilityState === 'visible' && isSubscribed) {
-            loadChats();
+            scheduleLoadChats();
         }
     };
 
     const handleOnline = () => {
         if (isSubscribed) {
-            loadChats();
+            scheduleLoadChats();
         }
     };
 
@@ -56,6 +65,7 @@ export const subscribeToUserChats = (userId, callback, _limitCount = 30) => {
     }
 
     // Initial load
+    let hasInitialSubscribed = false;
     loadChats();
 
     // Realtime channel on conversation_participants, conversations, and messages
@@ -70,7 +80,7 @@ export const subscribeToUserChats = (userId, callback, _limitCount = 30) => {
                 filter: `user_id=eq.${userId}`
             },
             () => {
-                loadChats();
+                scheduleLoadChats();
             }
         )
         .on(
@@ -81,7 +91,7 @@ export const subscribeToUserChats = (userId, callback, _limitCount = 30) => {
                 table: 'conversations'
             },
             () => {
-                loadChats();
+                scheduleLoadChats();
             }
         )
         .on(
@@ -92,21 +102,25 @@ export const subscribeToUserChats = (userId, callback, _limitCount = 30) => {
                 table: 'messages'
             },
             () => {
-                loadChats();
+                scheduleLoadChats();
             }
         )
         .on(
             'broadcast',
             { event: 'chat_updated' },
             () => {
-                loadChats();
+                scheduleLoadChats();
             }
         )
         .subscribe((status) => {
             if (status === 'SUBSCRIBED') {
                 isConnected = true;
                 stopDisconnectPolling();
-                loadChats();
+                if (hasInitialSubscribed) {
+                    scheduleLoadChats();
+                } else {
+                    hasInitialSubscribed = true;
+                }
             } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
                 isConnected = false;
                 startDisconnectPolling();
@@ -115,6 +129,7 @@ export const subscribeToUserChats = (userId, callback, _limitCount = 30) => {
 
     return () => {
         isSubscribed = false;
+        if (debounceTimer) clearTimeout(debounceTimer);
         stopDisconnectPolling();
         if (typeof document !== 'undefined') {
             document.removeEventListener('visibilitychange', handleVisibilityChange);

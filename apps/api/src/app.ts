@@ -123,6 +123,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
                 notificationsRepo,
                 statusesRepo,
                 usersRepo,
+                chatsRepo,
             });
         },
         { prefix: '/api/v1' }

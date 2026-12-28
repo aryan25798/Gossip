@@ -12,6 +12,7 @@ export function useFriend() {
 export function FriendProvider({ children }) {
     const { currentUser } = useAuth();
     const currentUserId = currentUser?.uid || currentUser?.id;
+    const currentUserName = currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Someone';
 
     const [friends, setFriends] = useState([]); // array of friend user IDs: string[]
     const [incomingRequests, setIncomingRequests] = useState([]); // array of { id, fromId, fromName, fromPhoto }
@@ -123,7 +124,7 @@ export function FriendProvider({ children }) {
         return () => {
             supabase.removeChannel(channel);
         };
-    }, [currentUserId, currentUser?.displayName, currentUser?.email, loadContacts]);
+    }, [currentUserId, loadContacts]);
 
     const getFriendStatus = useCallback((targetUserId) => {
         if (!targetUserId || !currentUserId) return 'none';
@@ -182,7 +183,7 @@ export function FriendProvider({ children }) {
             void notificationService.dispatchNotification({
                 targetUserId,
                 title: 'New friend request',
-                body: `${currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Someone'} sent you a friend request`,
+                body: `${currentUserName} sent you a friend request`,
                 type: 'friend_request',
                 data: {
                     url: '/contacts',
@@ -198,7 +199,7 @@ export function FriendProvider({ children }) {
         } finally {
             setActionLoading(null);
         }
-    }, [currentUserId, currentUser?.displayName, currentUser?.email, loadContacts]);
+    }, [currentUserId, currentUserName, loadContacts]);
 
     const acceptRequest = useCallback(async (reqOrId) => {
         if (!currentUserId || !reqOrId) return;
@@ -259,7 +260,7 @@ export function FriendProvider({ children }) {
                 void notificationService.dispatchNotification({
                     targetUserId: requesterUserId,
                     title: 'Friend request accepted',
-                    body: `${currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Someone'} accepted your friend request`,
+                    body: `${currentUserName} accepted your friend request`,
                     type: 'friend_accepted',
                     data: {
                         url: '/contacts',
@@ -277,7 +278,7 @@ export function FriendProvider({ children }) {
         } finally {
             setActionLoading(null);
         }
-    }, [currentUserId, currentUser?.displayName, currentUser?.email, incomingRequests, loadContacts]);
+    }, [currentUserId, currentUserName, incomingRequests, loadContacts]);
 
     const rejectRequest = useCallback(async (reqOrId) => {
         if (!currentUserId || !reqOrId) return;
@@ -331,20 +332,6 @@ export function FriendProvider({ children }) {
                 if (error) throw error;
             }
 
-            if (requesterUserId) {
-                void notificationService.dispatchNotification({
-                    targetUserId: requesterUserId,
-                    title: 'Friend request accepted',
-                    body: `${currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Someone'} accepted your friend request`,
-                    type: 'friend_accepted',
-                    data: {
-                        url: '/contacts',
-                        userId: currentUserId,
-                        dedupeKey: `friend_acc:${currentUserId}:${requesterUserId}`,
-                    },
-                });
-            }
-
             await loadContacts();
         } catch (e) {
             console.error("[FriendContext] rejectRequest failed:", e);
@@ -353,7 +340,7 @@ export function FriendProvider({ children }) {
         } finally {
             setActionLoading(null);
         }
-    }, [currentUserId, currentUser?.displayName, currentUser?.email, incomingRequests, loadContacts]);
+    }, [currentUserId, incomingRequests, loadContacts]);
 
     const cancelRequest = useCallback(async (targetUserId) => {
         if (!currentUserId || !targetUserId) return;
@@ -376,7 +363,7 @@ export function FriendProvider({ children }) {
         } finally {
             setActionLoading(null);
         }
-    }, [currentUserId, currentUser?.displayName, currentUser?.email, loadContacts]);
+    }, [currentUserId, loadContacts]);
 
     const unfriend = useCallback(async (targetUserId) => {
         if (!currentUserId || !targetUserId) return;
@@ -405,7 +392,7 @@ export function FriendProvider({ children }) {
         } finally {
             setActionLoading(null);
         }
-    }, [currentUserId, currentUser?.displayName, currentUser?.email, loadContacts]);
+    }, [currentUserId, loadContacts]);
 
     const blockUser = useCallback(async (targetUserId) => {
         if (!currentUserId || !targetUserId) return;
@@ -440,7 +427,7 @@ export function FriendProvider({ children }) {
         } finally {
             setActionLoading(null);
         }
-    }, [currentUserId, currentUser?.displayName, currentUser?.email, loadContacts]);
+    }, [currentUserId, loadContacts]);
 
     const unblockUser = useCallback(async (targetUserId) => {
         if (!currentUserId || !targetUserId) return;
@@ -468,7 +455,7 @@ export function FriendProvider({ children }) {
         } finally {
             setActionLoading(null);
         }
-    }, [currentUserId, currentUser?.displayName, currentUser?.email, loadContacts]);
+    }, [currentUserId, loadContacts]);
 
     const value = useMemo(() => ({
         friends,

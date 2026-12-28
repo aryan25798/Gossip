@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
 import { useAuth } from '../../contexts/AuthContext';
 import { Avatar } from '../ui/Avatar';
@@ -55,10 +56,11 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
                     await adminService.banUser(user.id, willBan, currentUser);
+                    toast.success(willBan ? 'User banned' : 'User restored');
                     onClose();
                     if (onRefreshList) onRefreshList();
                 } catch (err) {
-                    alert('Action failed: ' + err.message);
+                    toast.error('Action failed: ' + err.message);
                 }
             }
         });
@@ -76,11 +78,11 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
                     await adminService.eraseUser(user.id, currentUser);
-                    alert('Account permanently erased.');
+                    toast.success('Account permanently erased.');
                     onClose();
                     if (onRefreshList) onRefreshList();
                 } catch (err) {
-                    alert('Erasure failed: ' + err.message);
+                    toast.error('Erasure failed: ' + err.message);
                 }
             }
         });

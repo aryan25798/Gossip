@@ -1,4 +1,5 @@
 import React from 'react';
+import { RefreshCw, Home, AlertTriangle } from 'lucide-react';
 
 class ErrorBoundary extends React.Component {
     constructor(props) {
@@ -11,10 +12,8 @@ class ErrorBoundary extends React.Component {
     }
 
     componentDidCatch(error, errorInfo) {
-        // You can also log the error to an error reporting service
-        console.error("Uncaught error:", error, errorInfo);
+        console.error('Uncaught error:', error, errorInfo);
 
-        // AUTO-RECOVERY for lazy loading / stale Vite chunk failures after deploys
         const msg = error?.message || '';
         const isChunkFailure =
             error?.name === 'ChunkLoadError' ||
@@ -26,7 +25,6 @@ class ErrorBoundary extends React.Component {
             const lastReload = Number(sessionStorage.getItem('gossip_chunk_reload_at') || '0');
             if (Date.now() - lastReload > 10_000) {
                 sessionStorage.setItem('gossip_chunk_reload_at', String(Date.now()));
-                console.warn('Stale asset chunk detected. Reloading latest deployment...');
                 window.location.reload();
             }
         }
@@ -35,15 +33,33 @@ class ErrorBoundary extends React.Component {
     render() {
         if (this.state.hasError) {
             return (
-                <div className="flex flex-col items-center justify-center h-screen w-screen bg-slate-900 text-white p-6 text-center">
-                    <h2 className="text-2xl font-bold mb-4">Something went wrong.</h2>
-                    <p className="text-slate-400 mb-6">The application encountered an unexpected error.</p>
-                    <button
-                        onClick={() => window.location.reload()}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-6 rounded-full transition-colors"
-                    >
-                        Reload Application
-                    </button>
+                <div className="flex flex-col items-center justify-center min-h-screen w-screen bg-background text-text-1 p-6">
+                    <div className="max-w-md w-full liquid-card p-8 text-center space-y-4">
+                        <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/12 text-rose-500 flex items-center justify-center">
+                            <AlertTriangle className="w-7 h-7" />
+                        </div>
+                        <h2 className="text-xl font-bold text-text-1">Something went wrong</h2>
+                        <p className="text-sm text-text-2 leading-relaxed">
+                            Gossip encountered an unexpected error. Your messages and data remain safe.
+                        </p>
+                        <div className="flex items-center justify-center gap-3 pt-2">
+                            <a
+                                href="/"
+                                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-border/60 bg-surface-elevated text-text-1 text-sm font-semibold hover:brightness-95 transition-all"
+                            >
+                                <Home className="w-4 h-4" />
+                                Home
+                            </a>
+                            <button
+                                type="button"
+                                onClick={() => window.location.reload()}
+                                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl gossip-brand-gradient text-white text-sm font-semibold shadow-liquid hover:brightness-110 transition-all"
+                            >
+                                <RefreshCw className="w-4 h-4" />
+                                Reload App
+                            </button>
+                        </div>
+                    </div>
                 </div>
             );
         }

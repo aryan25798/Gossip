@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
 import { supabase } from '../../supabase';
 import { useAuth } from '../../contexts/AuthContext';
@@ -145,8 +146,9 @@ export const ConversationModeration = () => {
                 try {
                     await adminService.hardDeleteMessage(msgId, currentUser);
                     setMessages(prev => prev.filter(m => m.id !== msgId));
+                    toast.success('Message deleted');
                 } catch (err) {
-                    alert('Delete failed: ' + err.message);
+                    toast.error('Delete failed: ' + err.message);
                 }
             }
         });
@@ -167,9 +169,10 @@ export const ConversationModeration = () => {
                     await adminService.hardDeleteChat(activeChatId, currentUser);
                     setActiveChatId(null);
                     setActiveChat(null);
+                    toast.success('Conversation purged');
                     fetchChats();
                 } catch (err) {
-                    alert('Purge failed: ' + err.message);
+                    toast.error('Purge failed: ' + err.message);
                 }
             }
         });
@@ -356,8 +359,9 @@ export const ConversationModeration = () => {
 
                                         <button
                                             onClick={() => handleDeleteMessage(msg.id)}
-                                            className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-opacity"
+                                            className="opacity-100 md:opacity-0 md:group-hover:opacity-100 p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-opacity"
                                             title="Permanently remove message"
+                                            aria-label="Delete message"
                                         >
                                             <Trash2 size={14} />
                                         </button>

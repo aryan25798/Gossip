@@ -1,6 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { BadRequestError, sendSuccess } from '../plugins/errorHandler.js';
+import { BadRequestError, ForbiddenError, sendSuccess } from '../plugins/errorHandler.js';
 import type { NotificationsRepository } from '../repositories/notifications.repo.js';
 import type { PushService } from '../services/push.service.js';
 
@@ -99,6 +99,16 @@ export function createNotificationsController(
             const body = DispatchNotificationSchema.parse(request.body);
             if (body.targetUserId === request.user!.id) {
                 throw new BadRequestError('Cannot dispatch notification to self', 'SELF_NOTIFICATION_BLOCKED');
+            }
+            const isAdmin = request.user!.role === 'admin' || request.user!.role === 'superAdmin';
+            if (body.type === 'system' && !isAdmin) {
+                throw new ForbiddenError('Only administrators can dispatch system notifications', 'ADMIN_REQUIRED');
+            }
+            if (body.data && typeof body.data.url === 'string') {
+                const rawUrl = body.data.url.trim();
+                if (rawUrl && (!rawUrl.startsWith('/') || rawUrl.startsWith('//'))) {
+                    throw new BadRequestError('Notification URL must be a safe relative path starting with /', 'INVALID_NOTIFICATION_URL');
+                }
             }
             if (!pushService) {
                 const created = await notificationsRepo.createNotification({

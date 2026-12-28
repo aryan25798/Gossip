@@ -66,10 +66,6 @@ export const PresenceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             .on('presence', { event: 'leave' }, ({ key }) => {
                 if (key) {
                     removeOnlineUser(key);
-                    supabase
-                        .from('users')
-                        .update({ last_seen_at: new Date().toISOString() })
-                        .eq('id', key);
                 }
             })
             .subscribe(async (status) => {
@@ -78,18 +74,22 @@ export const PresenceProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                         user_id: userId,
                         online_at: new Date().toISOString(),
                     });
-                    supabase
+                    const { error } = await supabase
                         .from('users')
                         .update({ last_seen_at: new Date().toISOString() })
                         .eq('id', userId);
+                    if (error) {
+                        console.warn('[Presence] Failed to update last_seen_at:', error.message);
+                    }
                 }
             });
 
         const handleUnload = () => {
-            supabase
+            void supabase
                 .from('users')
                 .update({ last_seen_at: new Date().toISOString() })
-                .eq('id', userId);
+                .eq('id', userId)
+                .then(() => {});
             room.untrack();
         };
         if (typeof window !== 'undefined') {

@@ -1,20 +1,24 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import { summarizeChat, AiUnconfiguredError } from '../services/AIAgentService';
 import { FaTimes, FaBell, FaBellSlash, FaTrash, FaChevronRight, FaStar, FaShieldAlt, FaFileAlt, FaExternalLinkAlt, FaEnvelope, FaBan, FaArrowLeft, FaPhone, FaUserMinus, FaUserPlus, FaUserClock, FaUserCheck, FaSignOutAlt, FaSearch } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../supabase';
-import { clearChat, toggleMuteChat } from '../services/chatService';
+import { clearChat, hideChat, toggleMuteChat, listStarredMessages, unstarMessage } from '../services/chatService';
 import { useAuth } from '../contexts/AuthContext';
 import { useFriend } from '../contexts/FriendContext';
 import { useChat } from '../contexts/ChatContext';
 import { Button } from './ui/Button';
 import { Avatar } from './ui/Avatar';
+import { ConfirmModal } from './ui/ConfirmModal';
 import { cn } from '../lib/utils';
 import { format } from 'date-fns';
 import { exitGroup, removeGroupParticipant, promoteToAdmin, dismissAdmin } from '../services/groupService';
 
 export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
+    const navigate = useNavigate();
     const { currentUser } = useAuth();
     const {
         getFriendStatus,
@@ -30,8 +34,14 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
     } = useFriend();
     const [mediaItems, setMediaItems] = useState({ media: [], links: [], docs: [] });
     const [showMediaTabs, setShowMediaTabs] = useState(false);
+    const [showStarred, setShowStarred] = useState(false);
+    const [starredMessages, setStarredMessages] = useState([]);
+    const [loadingStarred, setLoadingStarred] = useState(false);
+    const [participantQuery, setParticipantQuery] = useState('');
     const [mediaTab, setMediaTab] = useState('media');
     const [lightboxItem, setLightboxItem] = useState(null);
+    const [confirmState, setConfirmState] = useState(null);
+    const [confirmLoading, setConfirmLoading] = useState(false);
 
     // State for full user profile (to get email/about if missing in props)
     const [fullUser, setFullUser] = useState(user);
@@ -168,59 +178,137 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         }
     };
 
-    const handleClearChat = async () => {
-        if (!chat?.id) return;
-        if (window.confirm("Are you sure you want to clear all messages in this chat?")) {
-            try {
-                await clearChat(chat.id, myUid);
-                setAllMessages([]);
-                setMediaItems({ media: [], links: [], docs: [] });
-                if (typeof refreshChats === 'function') await refreshChats();
-            } catch (err) {
-                console.error("Error clearing chat:", err);
-            }
+    const runConfirmAction = async (fn) => {
+        setConfirmLoading(true);
+        try {
+            await fn();
+        } finally {
+            setConfirmLoading(false);
+            setConfirmState(null);
         }
+    };
+
+    const handleOpenStarred = async () => {
+        if (!chat?.id) return;
+        setShowStarred(true);
+        setLoadingStarred(true);
+        try {
+            const list = await listStarredMessages(chat.id);
+            setStarredMessages(Array.isArray(list) ? list : []);
+        } catch {
+            setStarredMessages([]);
+            toast.error('Failed to load starred messages');
+        } finally {
+            setLoadingStarred(false);
+        }
+    };
+
+    const handleUnstar = async (messageId) => {
+        if (!chat?.id) return;
+        try {
+            await unstarMessage(chat.id, messageId);
+            setStarredMessages((prev) => prev.filter((m) => m.id !== messageId));
+            toast.success('Removed from starred');
+        } catch {
+            toast.error('Failed to unstar message');
+        }
+    };
+
+    const filteredParticipants = useMemo(() => {
+        const list = chat?.participants || [];
+        const q = participantQuery.trim().toLowerCase();
+        if (!q) return list;
+        return list.filter((uid) => {
+            const info = chat?.participantInfo?.[uid] || {};
+            const name = uid === myUid ? 'you' : (info.displayName || '').toLowerCase();
+            return name.includes(q);
+        });
+    }, [chat?.participants, chat?.participantInfo, participantQuery, myUid]);
+
+    const handleClearChat = () => {
+        if (!chat?.id) return;
+        setConfirmState({
+            title: 'Clear chat history',
+            message: 'Are you sure you want to clear all messages in this chat for you?',
+            confirmText: 'Clear Chat',
+            isDestructive: true,
+            onConfirm: () => runConfirmAction(async () => {
+                try {
+                    await clearChat(chat.id, myUid);
+                    setAllMessages([]);
+                    setMediaItems({ media: [], links: [], docs: [] });
+                    if (typeof refreshChats === 'function') await refreshChats();
+                    toast.success('Chat cleared');
+                } catch (err) {
+                    console.error("Error clearing chat:", err);
+                    toast.error('Failed to clear chat');
+                }
+            })
+        });
     };
 
     const targetUserId = user?.uid || user?.id;
     const isBlocked = blockedUsers?.includes(targetUserId);
     const friendStatus = targetUserId ? getFriendStatus(targetUserId) : 'none';
 
-    const handleBlockToggle = async () => {
+    const handleBlockToggle = () => {
         if (!targetUserId || !myUid) return;
         const action = isBlocked ? "unblock" : "block";
-        if (window.confirm(`Are you sure you want to ${action} this user?`)) {
-            try {
-                if (isBlocked) {
-                    await unblockUser(targetUserId);
-                } else {
-                    await blockUser(targetUserId);
+        setConfirmState({
+            title: isBlocked ? 'Unblock user' : 'Block user',
+            message: `Are you sure you want to ${action} ${fullUser.displayName || 'this user'}?`,
+            confirmText: isBlocked ? 'Unblock' : 'Block',
+            isDestructive: !isBlocked,
+            onConfirm: () => runConfirmAction(async () => {
+                try {
+                    if (isBlocked) {
+                        await unblockUser(targetUserId);
+                        toast.success('User unblocked');
+                    } else {
+                        await blockUser(targetUserId);
+                        toast.success('User blocked');
+                    }
+                } catch (err) {
+                    console.error(`Failed to ${action} user:`, err);
+                    toast.error(`Failed to ${action} user. Please try again.`);
                 }
-            } catch (err) {
-                console.error(`Failed to ${action} user:`, err);
-                alert(`Failed to ${action} user. Please try again.`);
-            }
-        }
+            })
+        });
     };
 
     const handleFriendAction = async () => {
         if (!targetUserId || actionLoading) return;
         try {
             if (friendStatus === 'friend') {
-                if (window.confirm(`Remove ${fullUser.displayName || 'this user'} from your friends?`)) {
-                    await unfriend(targetUserId);
-                }
+                setConfirmState({
+                    title: 'Remove friend',
+                    message: `Remove ${fullUser.displayName || 'this user'} from your friends?`,
+                    confirmText: 'Remove',
+                    isDestructive: true,
+                    onConfirm: () => runConfirmAction(async () => {
+                        try {
+                            await unfriend(targetUserId);
+                            toast.success('Friend removed');
+                        } catch (err) {
+                            toast.error(err.message || 'Failed to remove friend');
+                        }
+                    })
+                });
             } else if (friendStatus === 'sent') {
                 await cancelRequest(targetUserId);
+                toast.success('Request cancelled');
             } else if (friendStatus === 'received') {
                 await acceptRequest(targetUserId);
+                toast.success('Friend request accepted');
             } else if (friendStatus === 'blocked') {
                 await unblockUser(targetUserId);
+                toast.success('User unblocked');
             } else {
                 await sendRequest(targetUserId);
+                toast.success('Friend request sent');
             }
         } catch (err) {
-            alert(err.message || 'Action failed. Please try again.');
+            toast.error(err.message || 'Action failed. Please try again.');
         }
     };
 
@@ -237,28 +325,46 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
     const currentRole = chat?.currentUserRole || (myUid ? chat?.chatRole?.[myUid] : undefined);
     const amIAdmin = isGroup && (currentRole === 'admin' || currentRole === 'owner');
 
-    const handleExitGroup = async () => {
+    const handleExitGroup = () => {
         if (!myUid) return;
-        if (window.confirm("Are you sure you want to exit this group?")) {
-            try {
-                await exitGroup(chat.id, myUid);
-                onClose();
-                window.location.href = '/'; // Close panel since we left
-            } catch (err) {
-                console.error("Failed to exit group:", err);
-                alert("Failed to exit group.");
-            }
-        }
+        setConfirmState({
+            title: 'Exit group',
+            message: 'Are you sure you want to exit this group?',
+            confirmText: 'Exit Group',
+            isDestructive: true,
+            onConfirm: () => runConfirmAction(async () => {
+                try {
+                    await exitGroup(chat.id, myUid);
+                    toast.success('Left group');
+                    if (typeof refreshChats === 'function') await refreshChats();
+                    onClose();
+                    navigate('/');
+                } catch (err) {
+                    console.error("Failed to exit group:", err);
+                    toast.error("Failed to exit group.");
+                }
+            })
+        });
     };
 
-    const handleRemoveUser = async (targetId) => {
-        if (!myUid || !window.confirm("Remove this participant?")) return;
-        try {
-            await removeGroupParticipant(chat.id, myUid, targetId);
-            if (typeof refreshChats === 'function') await refreshChats();
-        } catch (err) {
-            console.error(err);
-        }
+    const handleRemoveUser = (targetId) => {
+        if (!myUid) return;
+        setConfirmState({
+            title: 'Remove participant',
+            message: 'Remove this participant from the group?',
+            confirmText: 'Remove',
+            isDestructive: true,
+            onConfirm: () => runConfirmAction(async () => {
+                try {
+                    await removeGroupParticipant(chat.id, myUid, targetId);
+                    if (typeof refreshChats === 'function') await refreshChats();
+                    toast.success('Participant removed');
+                } catch (err) {
+                    console.error(err);
+                    toast.error('Failed to remove participant');
+                }
+            })
+        });
     };
 
     const handlePromote = async (targetId) => {
@@ -266,8 +372,10 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         try {
             await promoteToAdmin(chat.id, myUid, targetId);
             if (typeof refreshChats === 'function') await refreshChats();
+            toast.success('Promoted to admin');
         } catch (err) {
             console.error(err);
+            toast.error('Failed to promote participant');
         }
     };
 
@@ -276,22 +384,34 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         try {
             await dismissAdmin(chat.id, myUid, targetId);
             if (typeof refreshChats === 'function') await refreshChats();
+            toast.success('Admin role dismissed');
         } catch (err) {
             console.error(err);
+            toast.error('Failed to dismiss admin');
         }
     };
 
-    const handleDeleteChat = async () => {
-        if (window.confirm("⚠️ WARNING: This will permanently delete this chat and all messages. Are you sure?")) {
-            try {
-                await supabase.from('conversations').delete().eq('id', chat.id);
-                onClose();
-                window.location.href = '/';
-            } catch (err) {
-                console.error("Error deleting chat:", err);
-                alert("Failed to delete chat.");
-            }
-        }
+    const handleDeleteChat = () => {
+        if (!chat?.id || !myUid) return;
+        setConfirmState({
+            title: 'Delete chat',
+            message: 'This will clear and hide this conversation from your chat list. Other participants keep their history.',
+            confirmText: 'Delete Chat',
+            isDestructive: true,
+            onConfirm: () => runConfirmAction(async () => {
+                try {
+                    await clearChat(chat.id, myUid);
+                    await hideChat(chat.id, myUid);
+                    if (typeof refreshChats === 'function') await refreshChats();
+                    toast.success('Chat deleted');
+                    onClose();
+                    navigate('/');
+                } catch (err) {
+                    console.error("Error deleting chat:", err);
+                    toast.error("Failed to delete chat.");
+                }
+            })
+        });
     };
 
     if (!user || !fullUser) return null;
@@ -454,7 +574,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                                         try {
                                                             await rejectRequest(targetUserId);
                                                         } catch (err) {
-                                                            alert(err.message || 'Reject failed.');
+                                                            toast.error(err.message || 'Reject failed.');
                                                         }
                                                     }}
                                                     disabled={!!actionLoading}
@@ -491,7 +611,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
 
                                     <button
                                         className="w-full flex items-center justify-between p-3 sm:p-4 hover:bg-surface-elevated transition-colors border-b border-border/30 cursor-pointer"
-                                        onClick={() => setShowMediaTabs(true)}
+                                        onClick={handleOpenStarred}
                                     >
                                         <div className="flex items-center gap-3 sm:gap-4">
                                             <div className="w-8 h-8 rounded-full bg-surface flex items-center justify-center text-text-2">
@@ -543,13 +663,23 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                     <>
                                         {/* Participants List */}
                                         <div className="bg-surface-elevated/50 rounded-2xl p-4 shadow-sm border border-border/30 mt-4">
-                                            <div className="flex items-center justify-between mb-3">
-                                                <h4 className="text-[13px] font-medium text-text-2">{chat.participants?.length || 0} participants</h4>
-                                                <FaSearch className="text-text-2 text-xs" />
+                                            <div className="flex items-center justify-between gap-2 mb-3">
+                                                <h4 className="text-[13px] font-medium text-text-2 shrink-0">{chat.participants?.length || 0} participants</h4>
+                                                <div className="relative flex-1 max-w-[180px]">
+                                                    <FaSearch className="text-text-2 text-[10px] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                                    <input
+                                                        type="text"
+                                                        value={participantQuery}
+                                                        onChange={(e) => setParticipantQuery(e.target.value)}
+                                                        placeholder="Search..."
+                                                        aria-label="Search group participants"
+                                                        className="w-full pl-7 pr-2 py-1 text-xs rounded-lg bg-surface border border-border/40 text-text-1 focus:outline-none focus:border-primary/50"
+                                                    />
+                                                </div>
                                             </div>
 
                                             <div className="max-h-[300px] overflow-y-auto custom-scrollbar space-y-3">
-                                                {chat.participants?.map(uid => {
+                                                {filteredParticipants.map(uid => {
                                                     const pInfo = chat.participantInfo?.[uid] || {};
                                                     const pRole = chat.chatRole?.[uid] || 'member';
                                                     const isParticipantAdmin = pRole === 'admin' || pRole === 'owner';
@@ -618,6 +748,59 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                         </div>
                     </motion.div>
 
+                    {/* Starred Messages Slide-over */}
+                    <AnimatePresence>
+                        {showStarred && (
+                            <motion.div
+                                initial={{ x: '100%' }}
+                                animate={{ x: 0 }}
+                                exit={{ x: '100%' }}
+                                transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+                                className="fixed inset-0 z-[130] flex flex-col bg-surface overflow-hidden"
+                            >
+                                <div className="h-16 px-4 flex items-center gap-4 bg-surface-elevated/80 backdrop-blur-md border-b border-border/50 shrink-0">
+                                    <Button variant="ghost" size="icon" onClick={() => setShowStarred(false)} className="text-text-2 hover:text-text-1" aria-label="Back">
+                                        <FaArrowLeft />
+                                    </Button>
+                                    <h3 className="text-[16px] font-medium text-text-1">Starred Messages</h3>
+                                </div>
+                                <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+                                    {loadingStarred ? (
+                                        <div className="flex items-center justify-center py-12 text-sm text-text-2">Loading starred messages...</div>
+                                    ) : starredMessages.length === 0 ? (
+                                        <div className="flex flex-col items-center justify-center py-16 text-center text-text-2">
+                                            <FaStar className="w-8 h-8 mb-3 opacity-30" />
+                                            <p className="text-sm font-medium text-text-1">No starred messages yet</p>
+                                            <p className="text-xs mt-1">Star important messages to find them quickly here.</p>
+                                        </div>
+                                    ) : (
+                                        starredMessages.map((m) => (
+                                            <div key={m.id} className="p-3.5 rounded-xl bg-surface-elevated/60 border border-border/30 flex items-start justify-between gap-3">
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-xs font-semibold text-primary truncate">{m.senderName || 'Participant'}</p>
+                                                    <p className="text-sm text-text-1 mt-1 whitespace-pre-wrap break-words">{m.text || m.fileName || 'Attachment'}</p>
+                                                    {m.timestamp && (
+                                                        <p className="text-[11px] text-text-2 mt-1.5">
+                                                            {format(new Date(m.timestamp), 'MMM d, yyyy h:mm a')}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleUnstar(m.id)}
+                                                    aria-label="Unstar message"
+                                                    className="p-1.5 rounded-full text-amber-500 hover:bg-amber-500/10 shrink-0"
+                                                >
+                                                    <FaStar className="w-3.5 h-3.5" />
+                                                </button>
+                                            </div>
+                                        ))
+                                    )}
+                                </div>
+                            </motion.div>
+                        )}
+                    </AnimatePresence>
+
                     {/* Media Tabs Slide-over — Full overlay on all devices */}
                     <AnimatePresence>
                         {showMediaTabs && (
@@ -626,7 +809,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                 animate={{ x: 0 }}
                                 exit={{ x: '100%' }}
                                 transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                                className="fixed inset-0 z-[80] flex flex-col bg-surface overflow-hidden"
+                                className="fixed inset-0 z-[130] flex flex-col bg-surface overflow-hidden"
                             >
                                 <div className="h-16 px-4 flex items-center gap-4 bg-surface-elevated/80 backdrop-blur-md border-b border-border/50 shrink-0">
                                     <Button variant="ghost" size="icon" onClick={() => setShowMediaTabs(false)} className="text-text-2 hover:text-text-1">
@@ -764,7 +947,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                 initial={{ opacity: 0 }}
                                 animate={{ opacity: 1 }}
                                 exit={{ opacity: 0 }}
-                                className="fixed inset-0 z-[100] bg-black/95 backdrop-blur-md flex flex-col"
+                                className="fixed inset-0 z-[140] bg-black/95 backdrop-blur-md flex flex-col"
                                 onClick={() => setLightboxItem(null)}
                             >
                                 <div className="h-14 px-4 flex items-center justify-between shrink-0">
@@ -814,7 +997,7 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                 initial={{ opacity: 0 }}
                                 animate={{ opacity: 1 }}
                                 exit={{ opacity: 0 }}
-                                className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
+                                className="fixed inset-0 z-[140] bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
                                 onClick={() => setShowFullProfilePic(false)}
                             >
                                 <motion.div
@@ -843,6 +1026,16 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                             </motion.div>
                         )}
                     </AnimatePresence>
+                    <ConfirmModal
+                        isOpen={Boolean(confirmState)}
+                        title={confirmState?.title || 'Confirm'}
+                        message={confirmState?.message || ''}
+                        confirmText={confirmState?.confirmText || 'Confirm'}
+                        isDestructive={Boolean(confirmState?.isDestructive)}
+                        loading={confirmLoading}
+                        onConfirm={() => confirmState?.onConfirm?.()}
+                        onCancel={() => !confirmLoading && setConfirmState(null)}
+                    />
                 </>
             )}
         </AnimatePresence>

@@ -1,5 +1,7 @@
 import { apiRequest, ApiClientError, isApiConfigured } from '../lib/apiClient';
 
+export type AiAssistMode = 'rewrite' | 'tone' | 'translate' | 'explain' | 'action_items' | 'draft_reply';
+
 export interface AiStatus {
     configured: boolean;
     provider: 'gemini';
@@ -10,7 +12,7 @@ export interface AiStatus {
 export class AiUnconfiguredError extends Error {
     public readonly code = 'AI_UNCONFIGURED';
 
-    constructor(message = 'Gemini AI is not configured on the backend server.') {
+    constructor(message = 'Gossip AI is currently unavailable.') {
         super(message);
         this.name = 'AiUnconfiguredError';
     }
@@ -41,7 +43,7 @@ export async function getAiStatus(): Promise<AiStatus> {
         return {
             configured: false,
             provider: 'gemini',
-            reason: 'Backend API endpoint (VITE_API_BASE_URL) is not configured.',
+            reason: 'AI features are currently offline.',
         };
     }
 
@@ -55,13 +57,13 @@ export async function getAiStatus(): Promise<AiStatus> {
             return {
                 configured: false,
                 provider: 'gemini',
-                reason: err.message,
+                reason: 'AI assistant is temporarily unavailable.',
             };
         }
         return {
             configured: false,
             provider: 'gemini',
-            reason: 'Backend API server is unreachable.',
+            reason: 'Unable to reach AI assistant right now.',
         };
     }
 }
@@ -73,7 +75,7 @@ export async function summarizeChat(messages: InputMessageLike[]): Promise<strin
     }
 
     if (!isApiConfigured) {
-        throw new AiUnconfiguredError('Gemini AI requires the backend API server (VITE_API_BASE_URL).');
+        throw new AiUnconfiguredError('AI assistant is currently unavailable.');
     }
 
     try {
@@ -84,7 +86,7 @@ export async function summarizeChat(messages: InputMessageLike[]): Promise<strin
         return res.summary;
     } catch (err) {
         if (err instanceof ApiClientError && (err.code === 'AI_UNCONFIGURED' || err.status === 503)) {
-            throw new AiUnconfiguredError(err.message);
+            throw new AiUnconfiguredError('AI assistant is currently unavailable.');
         }
         throw err;
     }
@@ -110,14 +112,13 @@ export async function getSmartReplies(messages: InputMessageLike[]): Promise<str
         });
         return Array.isArray(res.suggestions) ? res.suggestions : [];
     } catch {
-        // When AI is unconfigured or quota-limited, keep smart-reply suggestions empty instead of showing fake replies
         return [];
     }
 }
 
 export async function callAIAgent(prompt: string, history: InputMessageLike[] = []): Promise<string> {
     if (!isApiConfigured) {
-        throw new AiUnconfiguredError('Gemini AI requires the backend API server (VITE_API_BASE_URL).');
+        throw new AiUnconfiguredError('AI assistant is currently unavailable.');
     }
 
     try {
@@ -131,7 +132,42 @@ export async function callAIAgent(prompt: string, history: InputMessageLike[] = 
         return res.reply;
     } catch (err) {
         if (err instanceof ApiClientError && (err.code === 'AI_UNCONFIGURED' || err.status === 503)) {
-            throw new AiUnconfiguredError(err.message);
+            throw new AiUnconfiguredError('AI assistant is currently unavailable.');
+        }
+        throw err;
+    }
+}
+
+export interface AiAssistParams {
+    mode: AiAssistMode;
+    text?: string;
+    tone?: string;
+    targetLanguage?: string;
+    conversationId?: string;
+    messages?: InputMessageLike[];
+}
+
+export async function assistWithAi(params: AiAssistParams): Promise<string> {
+    if (!isApiConfigured) {
+        throw new AiUnconfiguredError('AI assistant is currently unavailable.');
+    }
+
+    try {
+        const res = await apiRequest<{ result: string }>('/ai/assist', {
+            method: 'POST',
+            body: {
+                mode: params.mode,
+                text: params.text?.trim() || undefined,
+                tone: params.tone || undefined,
+                targetLanguage: params.targetLanguage || undefined,
+                conversationId: params.conversationId || undefined,
+                messages: params.messages ? normalizeMessages(params.messages) : undefined,
+            },
+        });
+        return res.result;
+    } catch (err) {
+        if (err instanceof ApiClientError && (err.code === 'AI_UNCONFIGURED' || err.status === 503)) {
+            throw new AiUnconfiguredError('AI assistant is currently unavailable.');
         }
         throw err;
     }

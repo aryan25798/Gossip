@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { FaTimes, FaSearch } from "react-icons/fa";
+import { X, Search, ChevronUp, ChevronDown, Pin, Copy, Trash2, Lock, MessageSquare } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
+import toast from "react-hot-toast";
 import { GEMINI_BOT_ID } from "../constants";
 
 
@@ -44,10 +45,18 @@ export default function ChatWindow({ chat, setChat }) {
         loading,
         loadingHistory,
         hasMoreMessages,
-        rtdbStatus,
         typingUsers,
+        pinnedMessages,
+        firstUnreadMessageId,
         handleLoadMore,
         handleSendMessage: sendTextMessage,
+        retryMessage,
+        discardFailedMessage,
+        addOptimisticMedia,
+        updateOptimisticMediaProgress,
+        removeOptimisticMedia,
+        handlePinMessage,
+        handleToggleStar,
         setServerResults
     } = useChatLogic(chat, currentUser);
     const chatId = chat?.id;
@@ -59,6 +68,10 @@ export default function ChatWindow({ chat, setChat }) {
     const [forwarding, setForwarding] = useState(false);
     const [showSearch, setShowSearch] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
+    const [activeMatchIndex, setActiveMatchIndex] = useState(0);
+    const [highlightedMessageId, setHighlightedMessageId] = useState(null);
+    const [activePinnedIndex, setActivePinnedIndex] = useState(0);
+    const [selectedIds, setSelectedIds] = useState(() => new Set());
 
     // Media State
     const [activeMediaMessage, setActiveMediaMessage] = useState(null);
@@ -72,29 +85,96 @@ export default function ChatWindow({ chat, setChat }) {
     const navigate = useNavigate();
 
     const messagesEndRef = useRef(null);
+    const messageListRef = useRef(null);
     const inputRef = useRef(null);
+    const highlightTimerRef = useRef(null);
 
-    // Filter Messages for Search
-    const filteredMessages = useMemo(() => {
-        if (!searchQuery) return messages;
-        const lowerQuery = searchQuery.toLowerCase();
-        return messages.filter(m => {
-            const text = m.textLower || m.text?.toLowerCase() || "";
-            return text.includes(lowerQuery);
-        });
+    const selectionMode = selectedIds.size > 0;
+
+    // Reset transient UI state on chat switch
+    useEffect(() => {
+        setSelectedIds(new Set());
+        setSearchQuery("");
+        setShowSearch(false);
+        setActiveMatchIndex(0);
+        setHighlightedMessageId(null);
+        setActivePinnedIndex(0);
+        setReplyTo(null);
+    }, [chatId]);
+
+    // Non-destructive search matches across loaded + server messages
+    const searchMatchIds = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        if (!q) return [];
+        return messages
+            .filter(m => {
+                const text = (m.textLower || m.text || m.fileName || "").toLowerCase();
+                return text.includes(q);
+            })
+            .map(m => m.id);
     }, [messages, searchQuery]);
+
+    const flashHighlight = useCallback((msgId) => {
+        if (!msgId) return;
+        setHighlightedMessageId(msgId);
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = setTimeout(() => {
+            setHighlightedMessageId((curr) => (curr === msgId ? null : curr));
+        }, 2000);
+    }, []);
+
+    const jumpToMessage = useCallback((msgId) => {
+        if (!msgId) return;
+        const ok = messageListRef.current?.scrollToMessage?.(msgId);
+        if (ok) flashHighlight(msgId);
+    }, [flashHighlight]);
+
+    useEffect(() => {
+        setActiveMatchIndex(searchMatchIds.length > 0 ? searchMatchIds.length - 1 : 0);
+    }, [searchQuery, searchMatchIds.length]);
+
+    useEffect(() => {
+        return () => {
+            if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        };
+    }, []);
+
+    const handleSearchStep = useCallback((delta) => {
+        if (searchMatchIds.length === 0) return;
+        const nextIdx = (activeMatchIndex + delta + searchMatchIds.length) % searchMatchIds.length;
+        setActiveMatchIndex(nextIdx);
+        jumpToMessage(searchMatchIds[nextIdx]);
+    }, [searchMatchIds, activeMatchIndex, jumpToMessage]);
 
     // Active Chat Reporting & Cleanup
     useEffect(() => {
         if (chat?.id) updateActiveChat(chat.id);
 
-        // Cleanup function
         return () => {
             updateActiveChat(null);
-            // PURGE MEMORY CACHE to prevent leaks from ObjectURLs
             purgeMemoryCache();
         };
     }, [chat?.id, updateActiveChat]);
+
+    // Keyboard shortcuts: Ctrl/Cmd+F toggles search, Escape closes overlays
+    useEffect(() => {
+        if (!chatId) return;
+        const onKeyDown = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+                e.preventDefault();
+                setShowSearch(true);
+            } else if (e.key === 'Escape') {
+                if (forwardTarget) setForwardTarget(null);
+                else if (selectedIds.size > 0) setSelectedIds(new Set());
+                else if (showSearch) {
+                    setShowSearch(false);
+                    setSearchQuery("");
+                }
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [chatId, forwardTarget, selectedIds.size, showSearch]);
 
     // Context & Presence
     const [presence, setPresence] = useState(null);
@@ -138,7 +218,7 @@ export default function ChatWindow({ chat, setChat }) {
             await sendTextMessage(text, replyContext, metadata);
             setReplyTo(null);
         } catch {
-            // Error handled in hook (pending removed)
+            // Error handled in hook (failed message stays with Retry)
         }
     }, [sendTextMessage, chat]);
 
@@ -173,22 +253,14 @@ export default function ChatWindow({ chat, setChat }) {
         }
     }, [messages]);
 
-    // Load More
-
-    // Scroll Management - REMOVED: Virtuoso handles this natively. Manual scroll causes Fighting/Looping.
-    // useEffect(() => {
-    //     if (historyMessages.length === 0 && messages.length > 0) {
-    //         scrollToBottom();
-    //     }
-    // }, [messages.length, historyMessages.length]);
-
     const handleDelete = useCallback(async (msgId, mode) => {
         if (!chatId) return;
         try {
             await deleteMessage(chatId, msgId, mode, myUid);
+            toast.success(mode === 'everyone' ? 'Message deleted for everyone' : 'Message deleted');
         } catch (error) {
             console.error("Delete failed", error);
-            alert(error.message || "Failed to delete message");
+            toast.error(error.message || "Failed to delete message");
         }
     }, [chatId, myUid]);
 
@@ -196,9 +268,10 @@ export default function ChatWindow({ chat, setChat }) {
         if (!chatId) return;
         try {
             await editMessage(chatId, msgId, newText, myUid);
+            toast.success('Message updated');
         } catch (error) {
             console.error("Edit failed", error);
-            alert(error.message || "Failed to edit message");
+            toast.error(error.message || "Failed to edit message");
             throw error;
         }
     }, [chatId, myUid]);
@@ -214,10 +287,11 @@ export default function ChatWindow({ chat, setChat }) {
         try {
             await forwardMessage(chatId, forwardTarget, targetChatId, currentUser);
             setForwardTarget(null);
+            toast.success('Message forwarded');
             if (refreshChats) refreshChats();
         } catch (error) {
             console.error("Forward failed", error);
-            alert(error.message || "Failed to forward message");
+            toast.error(error.message || "Failed to forward message");
         } finally {
             setForwarding(false);
         }
@@ -229,14 +303,63 @@ export default function ChatWindow({ chat, setChat }) {
             await addReaction(chatId, msgId, emoji, myUid);
         } catch (error) {
             console.error("React failed", error);
+            toast.error("Failed to react");
         }
     }, [chatId, myUid]);
+
+    const handleToggleSelect = useCallback((msgId) => {
+        setSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(msgId)) next.delete(msgId);
+            else next.add(msgId);
+            return next;
+        });
+    }, []);
+
+    const handleBulkCopy = useCallback(async () => {
+        const chosen = messages.filter(m => selectedIds.has(m.id) && m.text);
+        if (chosen.length === 0) {
+            toast.error('No text messages selected');
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(chosen.map(m => m.text).join('\n'));
+            toast.success(`Copied ${chosen.length} message${chosen.length === 1 ? '' : 's'}`);
+            setSelectedIds(new Set());
+        } catch {
+            toast.error('Clipboard copy failed');
+        }
+    }, [messages, selectedIds]);
+
+    const handleBulkDelete = useCallback(async () => {
+        const ids = Array.from(selectedIds);
+        if (!chatId || ids.length === 0) return;
+        try {
+            await Promise.all(ids.map(id => deleteMessage(chatId, id, 'me', myUid)));
+            toast.success(`Deleted ${ids.length} message${ids.length === 1 ? '' : 's'}`);
+            setSelectedIds(new Set());
+        } catch (err) {
+            toast.error(err?.message || 'Failed to delete selected messages');
+        }
+    }, [chatId, myUid, selectedIds]);
+
+    const handleEditLastMessage = useCallback(() => {
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const m = messages[i];
+            if (m.senderId === myUid && !m.isSoftDeleted && m.type === 'text' && m.text) {
+                const event = new CustomEvent('gossip:edit-message', { detail: { messageId: m.id } });
+                window.dispatchEvent(event);
+                return;
+            }
+        }
+    }, [messages, myUid]);
 
     const { startUpload, cancelUpload } = useFileUpload();
 
     const handleCancelUpload = useCallback((uploadId) => {
         if (cancelUpload) cancelUpload(uploadId);
-    }, [cancelUpload]);
+        if (removeOptimisticMedia) removeOptimisticMedia(uploadId);
+    }, [cancelUpload, removeOptimisticMedia]);
 
     const handleFileUpload = useCallback((e) => {
         const file = e.target?.files?.[0];
@@ -246,22 +369,24 @@ export default function ChatWindow({ chat, setChat }) {
         if (e.target) e.target.value = '';
     }, []);
 
-    const handleSendStagedFile = useCallback(async (file, caption) => {
-        setShowMediaPreview(false);
-        setStagedFile(null);
+    const uploadAndSendMedia = useCallback(async (file, caption = '') => {
+        if (!chatId || !currentUser || !file) return;
 
-        if (!chatId || !currentUser) return;
+        const ext = (file.name || 'dat').split('.').pop() || 'dat';
+        const storagePath = `chat_media/${chatId}/${Date.now()}_${uuidv4()}.${ext}`;
+        const previewUrl = (file.type?.startsWith('image/') || file.type?.startsWith('video/') || file.type?.startsWith('audio/'))
+            ? URL.createObjectURL(file)
+            : null;
+        const tempId = addOptimisticMedia?.({ file, caption, previewUrl });
 
         try {
-            const ext = file.name.split('.').pop() || 'dat';
-            const storagePath = `chat_media/${chatId}/${Date.now()}_${uuidv4()}.${ext}`;
-
-            // Upload via TUS resumable upload manager with real progress
             const { result } = await startUpload(file, storagePath, {
-                bucket: 'novachat-media'
+                bucket: 'novachat-media',
+                onProgress: (pct) => {
+                    if (tempId) updateOptimisticMediaProgress?.(tempId, pct);
+                }
             });
 
-            // Once uploaded and verified, save message in PostgreSQL
             await sendMediaMessage(chatId, currentUser, {
                 url: result.publicUrl,
                 fileName: result.fileName,
@@ -269,25 +394,42 @@ export default function ChatWindow({ chat, setChat }) {
                 fileType: result.mimeType,
                 caption: caption || ''
             });
+            if (tempId) removeOptimisticMedia?.(tempId);
         } catch (e) {
+            if (tempId) removeOptimisticMedia?.(tempId);
             console.error("Media send error:", e);
-            alert(`Upload failed: ${e.message || 'Check your connection'}`);
+            toast.error(`Upload failed: ${e.message || 'Check your connection'}`);
+        } finally {
+            if (previewUrl) {
+                try { URL.revokeObjectURL(previewUrl); } catch { /* ignore */ }
+            }
         }
-    }, [chatId, currentUser, startUpload]);
+    }, [chatId, currentUser, startUpload, addOptimisticMedia, updateOptimisticMediaProgress, removeOptimisticMedia]);
 
-    // NOTE: Real implementation of handleSendStagedFile should probably use FileUploadContext 
-    // but for now we fixing the CRASH/LOOP. 
-    // We'll leave handleSendStagedFile empty/log for safety if logic was external.
-    // Actually, let's just add the MISSING handlers `handleDelete` etc.
+    const handleSendStagedFile = useCallback(async (file, caption) => {
+        setShowMediaPreview(false);
+        setStagedFile(null);
+        await uploadAndSendMedia(file, caption);
+    }, [uploadAndSendMedia]);
+
+    const handleVoiceNoteUpload = useCallback(async (blob, durationSec) => {
+        if (!blob) return;
+        const ext = blob.type?.includes('mp4') ? 'm4a' : 'webm';
+        const file = new File([blob], `voice_${Date.now()}.${ext}`, { type: blob.type || 'audio/webm' });
+        const caption = durationSec ? `Voice message (${Math.floor(durationSec)}s)` : '';
+        await uploadAndSendMedia(file, caption);
+    }, [uploadAndSendMedia]);
 
     const handleDeleteChat = useCallback(async () => {
         if (!chatId) return;
         try {
             await clearChat(chatId, myUid);
+            toast.success('Chat cleared');
             if (refreshChats) await refreshChats();
             navigate('/');
         } catch (e) {
             console.error(e);
+            toast.error('Failed to clear chat');
         }
     }, [chatId, myUid, refreshChats, navigate]);
 
@@ -327,23 +469,24 @@ export default function ChatWindow({ chat, setChat }) {
     };
 
     const handleServerSearch = useCallback(async () => {
-        if (!searchQuery || !chatId) return;
-        const results = await searchMessages(chatId, searchQuery);
+        if (!searchQuery.trim() || !chatId) return;
+        const results = await searchMessages(chatId, searchQuery.trim());
         setServerResults(results);
+        if (results.length === 0) toast('No older matches found');
+        else toast.success(`Found ${results.length} match${results.length === 1 ? '' : 'es'}`);
     }, [searchQuery, chatId, setServerResults]);
+
     useEffect(() => {
         if (!searchQuery) setServerResults([]);
     }, [searchQuery, setServerResults]);
 
-    // Prune pending messages when they appear in real lists
-
     const mediaMessages = useMemo(() => {
-        return filteredMessages.filter(m => {
+        return messages.filter(m => {
             const hasUrl = m.mediaUrl || m.fileUrl || m.imageUrl || m.videoUrl;
             const isMedia = m.type === 'image' || m.type === 'video' || (m.fileType && (m.fileType.startsWith('image/') || m.fileType.startsWith('video/')));
             return hasUrl && isMedia;
         });
-    }, [filteredMessages]);
+    }, [messages]);
 
     const handleMediaClick = (msg) => setActiveMediaMessage(msg);
 
@@ -396,13 +539,12 @@ export default function ChatWindow({ chat, setChat }) {
                     animate={{ opacity: 1, y: 0 }}
                     className="text-center max-w-md p-10 z-10"
                 >
-                    <div className="relative mb-10 inline-block">
-                        <img src="https://static.whatsapp.net/rsrc.php/v3/y6/r/wa669ae5y9Z.png" alt="WhatsApp Web" className="w-72 mx-auto opacity-80 drop-shadow-2xl" />
-                        <div className="absolute inset-0 bg-primary/10 rounded-full blur-2xl -z-10" />
+                    <div className="w-20 h-20 mx-auto mb-6 rounded-3xl gossip-brand-gradient flex items-center justify-center shadow-liquid-lg text-white">
+                        <MessageSquare className="w-10 h-10" />
                     </div>
-                    <h1 className="text-3xl font-bold text-text-1 mb-4 tracking-tight">WhatsClone Web</h1>
+                    <h1 className="text-3xl font-bold text-text-1 mb-3 tracking-tight">Gossip</h1>
                     <p className="text-text-2 text-[15px] leading-relaxed mb-8">
-                        Experience the next generation of messaging. Secure, fast, and beautifully designed for your desktop.
+                        Fast, private, and reliable messaging with voice, video calls, and AI tools built right in.
                     </p>
                     <Button
                         className="rounded-full px-8 shadow-premium"
@@ -412,13 +554,17 @@ export default function ChatWindow({ chat, setChat }) {
                     </Button>
                 </motion.div>
 
-                <div className="absolute bottom-10 text-text-2/40 text-xs flex items-center gap-2 font-medium">
-                    <span className="text-primary/60">🔒</span> End-to-end encrypted
+                <div className="absolute bottom-10 text-text-2/50 text-xs flex items-center gap-2 font-medium">
+                    <Lock className="w-3.5 h-3.5 text-primary/70" /> Private &amp; secured with row-level access controls
                 </div>
-                <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-primary/30" />
+                <div className="absolute bottom-0 left-0 right-0 h-1 gossip-brand-gradient opacity-50" />
             </div>
         );
     }
+
+    const activePinned = pinnedMessages && pinnedMessages.length > 0
+        ? pinnedMessages[activePinnedIndex % pinnedMessages.length]
+        : null;
 
     return (
         <div className="flex flex-col h-full bg-background relative overflow-hidden">
@@ -442,47 +588,169 @@ export default function ChatWindow({ chat, setChat }) {
                 canMessage={canMessage}
             />
 
+            {/* Bulk Selection Toolbar */}
+            <AnimatePresence>
+                {selectionMode && (
+                    <motion.div
+                        key="selection-bar"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        className="glass px-4 py-2.5 border-b border-border/30 flex items-center justify-between z-30 shadow-sm"
+                    >
+                        <div className="flex items-center gap-3">
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setSelectedIds(new Set())}
+                                aria-label="Clear selection"
+                                className="h-8 w-8 rounded-full"
+                            >
+                                <X className="w-4 h-4" />
+                            </Button>
+                            <span className="text-sm font-semibold text-text-1">
+                                {selectedIds.size} selected
+                            </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={handleBulkCopy}
+                                className="gap-1.5 text-text-1"
+                            >
+                                <Copy className="w-4 h-4" /> Copy
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={handleBulkDelete}
+                                className="gap-1.5 text-red-500 hover:text-red-600 hover:bg-red-500/10"
+                            >
+                                <Trash2 className="w-4 h-4" /> Delete
+                            </Button>
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* Pinned Message Banner */}
+            <AnimatePresence>
+                {activePinned && !selectionMode && (
+                    <motion.div
+                        key="pinned-banner"
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        className="glass px-4 py-2 border-b border-border/30 flex items-center gap-3 z-20 cursor-pointer hover:bg-surface-elevated/60 transition-colors"
+                        onClick={() => {
+                            jumpToMessage(activePinned.id);
+                            if (pinnedMessages.length > 1) {
+                                setActivePinnedIndex((i) => (i + 1) % pinnedMessages.length);
+                            }
+                        }}
+                    >
+                        <div className="w-1 h-8 rounded-full bg-primary shrink-0" />
+                        <Pin className="w-3.5 h-3.5 text-primary shrink-0" />
+                        <div className="flex-1 min-w-0">
+                            <p className="text-[11px] font-semibold text-primary">
+                                Pinned message{pinnedMessages.length > 1 ? ` (${(activePinnedIndex % pinnedMessages.length) + 1}/${pinnedMessages.length})` : ''}
+                            </p>
+                            <p className="text-xs text-text-1 truncate">
+                                {activePinned.text || activePinned.fileName || 'Attachment'}
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            aria-label="Unpin message"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                handlePinMessage?.(activePinned.id, false);
+                            }}
+                            className="p-1.5 rounded-full text-text-2 hover:text-text-1 hover:bg-surface"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                        </button>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* Non-destructive Search Bar */}
             <AnimatePresence>
                 {showSearch && (
                     <motion.div
                         key="search-bar"
-                        className="glass px-3 py-2 md:px-4 md:py-3 border-b border-border/30 flex items-center gap-2 md:gap-3 z-30 shadow-sm"
+                        className="glass px-3 py-2 md:px-4 md:py-2.5 border-b border-border/30 flex items-center gap-2 z-30 shadow-sm"
                         initial={{ height: 0, opacity: 0 }}
                         animate={{ height: 'auto', opacity: 1 }}
                         exit={{ height: 0, opacity: 0 }}
                     >
-                        <div className="flex-1 bg-surface flex items-center px-3 md:px-4 rounded-xl shadow-sm border border-border/50 transition-all focus-within:border-primary/30">
-                            <FaSearch className="text-text-2 text-sm mr-2 md:mr-3" />
+                        <div className="flex-1 bg-surface flex items-center px-3 rounded-xl shadow-sm border border-border/50 transition-all focus-within:border-primary/40">
+                            <Search className="text-text-2 w-4 h-4 mr-2 shrink-0" />
                             <input
                                 type="text"
                                 name="search-messages"
                                 id="search-messages"
-                                placeholder="Filter messages..."
+                                placeholder="Search in conversation..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="w-full py-2 md:py-2.5 bg-transparent border-none focus:outline-none text-base text-text-1 placeholder:text-text-2/50"
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleSearchStep(e.shiftKey ? -1 : 1);
+                                    }
+                                }}
+                                className="w-full py-2 bg-transparent border-none focus:outline-none text-sm text-text-1 placeholder:text-text-2/50"
                                 autoFocus
                             />
                             {searchQuery && (
-                                <div className="flex items-center">
+                                <div className="flex items-center gap-1">
+                                    <span className="text-xs text-text-2 tabular-nums px-1.5">
+                                        {searchMatchIds.length > 0 ? `${activeMatchIndex + 1}/${searchMatchIds.length}` : '0/0'}
+                                    </span>
                                     <button
-                                        onClick={handleServerSearch}
-                                        className="mr-2 text-xs bg-primary/10 text-primary px-2 py-1 rounded hover:bg-primary/20 transition-colors whitespace-nowrap"
+                                        type="button"
+                                        aria-label="Previous match"
+                                        onClick={() => handleSearchStep(-1)}
+                                        disabled={searchMatchIds.length === 0}
+                                        className="p-1 rounded hover:bg-surface-elevated text-text-2 disabled:opacity-40"
                                     >
-                                        Search Server
+                                        <ChevronUp className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-label="Next match"
+                                        onClick={() => handleSearchStep(1)}
+                                        disabled={searchMatchIds.length === 0}
+                                        className="p-1 rounded hover:bg-surface-elevated text-text-2 disabled:opacity-40"
+                                    >
+                                        <ChevronDown className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleServerSearch}
+                                        className="ml-1 text-[11px] font-medium bg-primary/10 text-primary px-2 py-1 rounded-lg hover:bg-primary/20 transition-colors whitespace-nowrap"
+                                    >
+                                        Search older
                                     </button>
                                     <Button
                                         variant="ghost"
                                         size="icon"
+                                        aria-label="Clear search"
                                         onClick={() => setSearchQuery("")}
-                                        className="h-8 w-8 rounded-full hover:bg-surface-elevated"
+                                        className="h-7 w-7 rounded-full hover:bg-surface-elevated"
                                     >
-                                        <FaTimes className="text-text-2" />
+                                        <X className="w-3.5 h-3.5 text-text-2" />
                                     </Button>
                                 </div>
                             )}
                         </div>
-                        <Button variant="ghost" onClick={() => { setShowSearch(false); setSearchQuery(""); }} className="text-primary font-bold px-3">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => { setShowSearch(false); setSearchQuery(""); }}
+                            className="text-primary font-semibold px-3"
+                        >
                             Done
                         </Button>
                     </motion.div>
@@ -503,23 +771,33 @@ export default function ChatWindow({ chat, setChat }) {
                 )}
 
                 <MessageList
-                    messages={filteredMessages}
+                    ref={messageListRef}
+                    messages={messages}
                     chat={chat}
                     currentUser={currentUser}
                     handleDelete={handleDelete}
                     handleEdit={handleEdit}
                     handleForward={handleForward}
                     handleReact={handleReact}
+                    handlePin={handlePinMessage}
+                    handleToggleStar={handleToggleStar}
+                    handleRetry={retryMessage}
+                    handleDiscardFailed={discardFailedMessage}
                     setReplyTo={setReplyTo}
                     inputRef={inputRef}
                     messagesEndRef={messagesEndRef}
                     loading={loading}
                     onMediaClick={handleMediaClick}
-                    rtdbStatus={rtdbStatus}
                     onCancelUpload={handleCancelUpload}
                     handleLoadMore={handleLoadMore}
                     loadingHistory={loadingHistory}
                     hasMoreMessages={hasMoreMessages}
+                    firstUnreadMessageId={firstUnreadMessageId}
+                    searchQuery={searchQuery}
+                    highlightedMessageId={highlightedMessageId}
+                    selectedIds={selectedIds}
+                    onToggleSelect={handleToggleSelect}
+                    selectionMode={selectionMode}
                 />
             </div>
 
@@ -536,12 +814,14 @@ export default function ChatWindow({ chat, setChat }) {
                 <MessageInput
                     handleSendMessage={handleSendMessageInternal}
                     handleFileUpload={handleFileUpload}
+                    handleVoiceNoteUpload={handleVoiceNoteUpload}
+                    onEditLastMessage={handleEditLastMessage}
                     replyTo={replyTo}
                     setReplyTo={setReplyTo}
                     inputRef={inputRef}
                     chat={chat}
                     otherUser={otherUser}
-                    messages={filteredMessages}
+                    messages={messages}
                     currentUser={currentUser}
                 />
             )}
@@ -580,7 +860,7 @@ export default function ChatWindow({ chat, setChat }) {
             {/* Forward Message Modal */}
             {forwardTarget && (
                 <div
-                    className="fixed inset-0 z-[120] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+                    className="fixed inset-0 z-[150] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
                     onClick={() => !forwarding && setForwardTarget(null)}
                 >
                     <div
@@ -592,10 +872,11 @@ export default function ChatWindow({ chat, setChat }) {
                             <Button
                                 variant="ghost"
                                 size="icon"
+                                aria-label="Close forward modal"
                                 onClick={() => setForwardTarget(null)}
                                 disabled={forwarding}
                             >
-                                <FaTimes />
+                                <X className="w-4 h-4" />
                             </Button>
                         </div>
                         <div className="p-3 border-b border-border/30 bg-surface/50 text-xs text-text-2 truncate">

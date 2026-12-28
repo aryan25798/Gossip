@@ -1,16 +1,17 @@
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useEffect, useState, useMemo, useRef } from "react";
 import { ChatListSkeleton } from "./ui/Skeleton";
 import ChatListItem from "./ChatListItem";
 import { useAuth } from "../contexts/AuthContext";
 import { Avatar } from "./ui/Avatar";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { searchUsersPaged } from "../services/userService";
-import { chatService } from "../services/chatService";
+import { chatService, listArchivedChats, searchGlobalMessages } from "../services/chatService";
 import { useFriend } from "../contexts/FriendContext";
 import { useChat } from "../contexts/ChatContext";
 import { IoPersonAdd } from "react-icons/io5";
 import { Virtuoso } from "react-virtuoso";
 import { cn } from "../lib/utils";
+import { MessageSquare, Archive } from "lucide-react";
 
 const SearchAction = React.memo(({ userId }) => {
     const { getFriendStatus, sendRequest } = useFriend();
@@ -27,6 +28,7 @@ const SearchAction = React.memo(({ userId }) => {
                 e.stopPropagation();
                 sendRequest(userId);
             }}
+            aria-label="Add friend"
             className="p-2 bg-primary/10 text-primary rounded-full hover:bg-primary/20 transition-colors"
         >
             <IoPersonAdd className="w-4 h-4" />
@@ -34,12 +36,35 @@ const SearchAction = React.memo(({ userId }) => {
     );
 });
 
-const ChatList = React.memo(({ searchTerm }) => {
+const ChatList = React.memo(({ searchTerm, showArchived = false }) => {
     const { currentUser } = useAuth();
     const currentUid = currentUser?.uid || currentUser?.id;
     const navigate = useNavigate();
-    // Use Global Context instead of fragile local cache
+    const { chatId: activeChatId } = useParams();
     const { chats, loading } = useChat();
+
+    // Archived chats state
+    const [archivedChats, setArchivedChats] = useState([]);
+    const [loadingArchived, setLoadingArchived] = useState(false);
+
+    useEffect(() => {
+        if (!showArchived || !currentUid) return;
+        let cancelled = false;
+        setLoadingArchived(true);
+        listArchivedChats(currentUid)
+            .then((rows) => {
+                if (!cancelled) setArchivedChats(Array.isArray(rows) ? rows : []);
+            })
+            .catch(() => {
+                if (!cancelled) setArchivedChats([]);
+            })
+            .finally(() => {
+                if (!cancelled) setLoadingArchived(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [showArchived, currentUid]);
 
     // Handler to directly resolve or create direct chat with selected user
     const handleOpenDirectChat = async (e, targetUserId) => {
@@ -58,51 +83,83 @@ const ChatList = React.memo(({ searchTerm }) => {
 
     // Local search state
     const [searchResults, setSearchResults] = useState([]);
+    const [messageResults, setMessageResults] = useState([]);
     const [searchLastDoc, setSearchLastDoc] = useState(null);
     const [searchHasMore, setSearchHasMore] = useState(false);
     const [searching, setSearching] = useState(false);
     const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
+    const searchReqIdRef = useRef(0);
 
-    // Filter AND Sort existing chats locally
+    const sourceChats = showArchived ? archivedChats : chats;
+
+    // Filter existing chats locally
     const filteredChats = useMemo(() => {
-        let result = chats;
+        let result = sourceChats;
 
         if (searchTerm && searchTerm.trim()) {
             const lowerTerm = searchTerm.toLowerCase().trim();
             result = result.filter(chat => {
-                const chatName = (chat.name || chat.chatName || '').toLowerCase();
+                const chatName = (chat.name || chat.chatName || chat.displayName || chat.title || '').toLowerCase();
                 const participantNames = (chat.participantNames || []).map(n => (n || '').toLowerCase());
-                return chatName.includes(lowerTerm) || participantNames.some(n => n.includes(lowerTerm));
+                const infoNames = Object.values(chat.participantInfo || chat.participantDetails || {})
+                    .map(p => (p?.displayName || p?.name || '').toLowerCase());
+                return (
+                    chatName.includes(lowerTerm) ||
+                    participantNames.some(n => n.includes(lowerTerm)) ||
+                    infoNames.some(n => n.includes(lowerTerm))
+                );
             });
         }
 
         return result;
-    }, [chats, searchTerm]);
+    }, [sourceChats, searchTerm]);
 
     useEffect(() => {
-        const handleSearch = async () => {
-            const trimmed = searchTerm?.trim() || '';
-            if (trimmed.length < 2 || !currentUid) {
-                setSearchResults([]);
-                setSearchLastDoc(null);
-                setSearchHasMore(false);
-                setSearching(false);
-                return;
-            }
+        const trimmed = searchTerm?.trim() || '';
+        if (trimmed.length < 2 || !currentUid) {
+            setSearchResults([]);
+            setMessageResults([]);
+            setSearchLastDoc(null);
+            setSearchHasMore(false);
+            setSearching(false);
+            return;
+        }
+
+        const reqId = ++searchReqIdRef.current;
+        const timeout = setTimeout(async () => {
             setSearching(true);
             try {
-                const { users, lastDoc: newLastDoc } = await searchUsersPaged(trimmed, currentUid, null, 15);
-                setSearchResults(users);
-                setSearchLastDoc(newLastDoc);
-                setSearchHasMore(users.length === 15);
-            } catch (e) {
-                console.error("Search error:", e);
-            } finally {
-                setSearching(false);
-            }
-        };
+                const [usersRes, msgRes] = await Promise.allSettled([
+                    searchUsersPaged(trimmed, currentUid, null, 15),
+                    searchGlobalMessages(trimmed, 20),
+                ]);
+                if (reqId !== searchReqIdRef.current) return;
 
-        const timeout = setTimeout(handleSearch, 400);
+                if (usersRes.status === 'fulfilled') {
+                    const { users, lastDoc: newLastDoc } = usersRes.value || { users: [], lastDoc: null };
+                    setSearchResults(users || []);
+                    setSearchLastDoc(newLastDoc);
+                    setSearchHasMore((users || []).length === 15);
+                } else {
+                    setSearchResults([]);
+                    setSearchHasMore(false);
+                }
+
+                if (msgRes.status === 'fulfilled') {
+                    setMessageResults(Array.isArray(msgRes.value) ? msgRes.value : []);
+                } else {
+                    setMessageResults([]);
+                }
+            } catch (e) {
+                if (reqId === searchReqIdRef.current) {
+                    console.error("Search error:", e);
+                }
+            } finally {
+                if (reqId === searchReqIdRef.current) {
+                    setSearching(false);
+                }
+            }
+        }, 400);
         return () => clearTimeout(timeout);
     }, [searchTerm, currentUid]);
 
@@ -110,8 +167,10 @@ const ChatList = React.memo(({ searchTerm }) => {
         if (loadingMoreSearch || !searchHasMore || !searchTerm || !currentUid) return;
 
         setLoadingMoreSearch(true);
+        const reqId = searchReqIdRef.current;
         try {
             const { users, lastDoc: newLastDoc } = await searchUsersPaged(searchTerm, currentUid, searchLastDoc, 15);
+            if (reqId !== searchReqIdRef.current) return;
             if (users.length > 0) {
                 setSearchResults(prev => [...prev, ...users]);
                 setSearchLastDoc(newLastDoc);
@@ -126,11 +185,23 @@ const ChatList = React.memo(({ searchTerm }) => {
         }
     };
 
-    if (loading) {
+    if (showArchived ? loadingArchived : loading) {
         return <ChatListSkeleton />;
     }
 
-    if (chats.length === 0 && !searching && !searchTerm) {
+    if (showArchived && archivedChats.length === 0 && !searchTerm) {
+        return (
+            <div className="flex flex-col items-center justify-center h-full p-6 text-center text-text-2">
+                <div className="w-12 h-12 rounded-2xl bg-surface-elevated flex items-center justify-center mb-3 text-text-2/60">
+                    <Archive className="w-6 h-6" />
+                </div>
+                <p className="font-medium text-text-1">No archived chats</p>
+                <p className="text-xs mt-1 text-text-2">Archived conversations will appear here.</p>
+            </div>
+        );
+    }
+
+    if (!showArchived && chats.length === 0 && !searching && !searchTerm) {
         return (
             <div className="flex flex-col items-center justify-center h-full p-4 text-center text-muted-foreground">
                 <p>No chats yet.</p>
@@ -141,17 +212,21 @@ const ChatList = React.memo(({ searchTerm }) => {
 
     // When searching: show combined results in a virtualized list
     if (searching || (searchTerm && searchTerm.trim())) {
-        // Deduplicate: Exclude users from searchResults if they already appear in filteredChats
-        const activeChatUserIds = new Set(
-            chats.flatMap(c => c.participants || [])
+        // Deduplicate: Exclude users from searchResults ONLY if they already have a 1:1 DM
+        const directPeerIds = new Set(
+            chats
+                .filter(c => c.type !== 'group')
+                .flatMap(c => c.participants || [])
                 .filter(uid => uid !== currentUid)
         );
 
-        const uniquePeopleResults = searchResults.filter(u => !activeChatUserIds.has(u.id));
+        const uniquePeopleResults = showArchived ? [] : searchResults.filter(u => !directPeerIds.has(u.id));
+        const chatLookup = new Map(chats.map(c => [c.id, c]));
 
         const combinedResults = [
-            ...(filteredChats.length > 0 ? [{ type: 'header', label: 'Chats' }, ...filteredChats] : []),
-            ...(uniquePeopleResults.length > 0 ? [{ type: 'header', label: 'People' }, ...uniquePeopleResults] : [])
+            ...(filteredChats.length > 0 ? [{ type: 'header', label: showArchived ? 'Archived Chats' : 'Chats' }, ...filteredChats] : []),
+            ...(uniquePeopleResults.length > 0 ? [{ type: 'header', label: 'People' }, ...uniquePeopleResults.map(u => ({ ...u, _itemType: 'person' }))] : []),
+            ...(!showArchived && messageResults.length > 0 ? [{ type: 'header', label: 'Messages' }, ...messageResults.map(m => ({ ...m, _itemType: 'message' }))] : []),
         ];
 
         return (
@@ -162,7 +237,12 @@ const ChatList = React.memo(({ searchTerm }) => {
                     totalCount={combinedResults.length}
                     initialItemCount={Math.min(combinedResults.length, 12)}
                     endReached={loadMoreSearchResults}
-                    computeItemKey={(index, item) => item.id || `header-${item.label}-${index}`}
+                    computeItemKey={(index, item) => {
+                        if (item.type === 'header') return `header-${item.label}`;
+                        if (item._itemType === 'message') return `msg-${item.id || index}`;
+                        if (item._itemType === 'person') return `person-${item.id}`;
+                        return item.id || `item-${index}`;
+                    }}
                     increaseViewportBy={300}
                     defaultItemHeight={72}
                     className="custom-scrollbar"
@@ -173,19 +253,48 @@ const ChatList = React.memo(({ searchTerm }) => {
                             return (
                                 <div className={cn(
                                     "px-4 py-2 text-[11px] font-bold tracking-wider uppercase sticky top-0 glass z-20",
-                                    item.label === 'Chats' ? "text-text-2" : "text-primary"
+                                    item.label === 'People' ? "text-primary" : "text-text-2"
                                 )}>
                                     {item.label}
                                 </div>
                             );
                         }
 
-                        // Case 1: Active Chat Item
-                        if (item.participants || item.lastMessage) {
-                            return <ChatListItem key={item.id} chat={item} currentUserId={currentUid} />;
+                        if (item._itemType === 'message') {
+                            const convId = item.conversationId || item.conversation_id;
+                            const parentChat = chatLookup.get(convId);
+                            const chatTitle = parentChat?.displayName || parentChat?.name || parentChat?.title || item.conversationName || 'Conversation';
+                            const snippet = item.text || item.content || '';
+                            return (
+                                <button
+                                    type="button"
+                                    onClick={() => convId && navigate(`/c/${convId}`)}
+                                    className="w-full text-left flex items-start gap-3 px-4 py-3 hover:bg-surface-elevated/70 transition-colors border-b border-border/20"
+                                >
+                                    <div className="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
+                                        <MessageSquare className="w-4 h-4" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-xs font-semibold text-text-1 truncate">{chatTitle}</p>
+                                        <p className="text-xs text-text-2 line-clamp-2 mt-0.5">{snippet}</p>
+                                    </div>
+                                </button>
+                            );
                         }
 
-                        // Case 2: User Search Result (Search mode)
+                        // Active Chat Item
+                        if (item._itemType !== 'person' && (item.participants || item.lastMessage)) {
+                            return (
+                                <ChatListItem
+                                    key={item.id}
+                                    chat={item}
+                                    currentUserId={currentUid}
+                                    isActive={activeChatId === item.id}
+                                />
+                            );
+                        }
+
+                        // User Search Result (Search mode)
                         return (
                             <div className="relative group mx-2 my-1 rounded-2xl border border-transparent hover:border-border/50 bg-transparent hover:bg-surface-elevated/70 transition-all duration-200">
                                 <Link
@@ -235,17 +344,24 @@ const ChatList = React.memo(({ searchTerm }) => {
     return (
         <div style={{ flex: '1 1 auto', minHeight: "300px", height: '100%' }} className="h-full w-full relative overflow-hidden">
             <Virtuoso
-                data={chats}
+                data={sourceChats}
                 useWindowScroll={false}
-                totalCount={chats.length}
-                initialItemCount={Math.min(chats.length, 12)}
+                totalCount={sourceChats.length}
+                initialItemCount={Math.min(sourceChats.length, 12)}
                 computeItemKey={(index, chat) => chat.id}
                 increaseViewportBy={300}
                 style={{ height: '100%', width: '100%' }}
                 defaultItemHeight={72}
                 itemContent={(index, chat) => {
                     if (!chat || !currentUid) return null;
-                    return <ChatListItem key={chat.id} chat={chat} currentUserId={currentUid} />;
+                    return (
+                        <ChatListItem
+                            key={chat.id}
+                            chat={chat}
+                            currentUserId={currentUid}
+                            isActive={activeChatId === chat.id}
+                        />
+                    );
                 }}
                 components={{
                     Header: () => <div className="h-2" />,

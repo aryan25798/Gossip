@@ -244,14 +244,21 @@ describe('RBAC, Health, Rate Limiting & Route Authorization', () => {
         });
 
         try {
-            const r1 = await app.inject({ method: 'GET', url: '/health' });
-            const r2 = await app.inject({ method: 'GET', url: '/health' });
-            const r3 = await app.inject({ method: 'GET', url: '/health' });
-            assert.equal(r1.statusCode, 200);
-            assert.equal(r2.statusCode, 200);
+            const h1 = await app.inject({ method: 'GET', url: '/health' });
+            assert.equal(h1.statusCode, 200);
+
+            const r1 = await app.inject({ method: 'GET', url: '/api/v1/chats' });
+            const r2 = await app.inject({ method: 'GET', url: '/api/v1/chats' });
+            const r3 = await app.inject({ method: 'GET', url: '/api/v1/chats' });
+            assert.equal(r1.statusCode, 401);
+            assert.equal(r2.statusCode, 401);
             assert.equal(r3.statusCode, 429);
             assert.equal(r3.json().ok, false);
             assert.equal(r3.json().error.code, 'RATE_LIMITED');
+
+            // /health remains exempt from rate limiting
+            const h2 = await app.inject({ method: 'GET', url: '/health' });
+            assert.equal(h2.statusCode, 200);
         } finally {
             await app.close();
         }

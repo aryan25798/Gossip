@@ -74,11 +74,11 @@ export function createNotificationsRepository(supabase: SupabaseBackend) {
             const { data } = await client
                 .from('contacts')
                 .select('id')
-                .eq('user_id', recipientId)
-                .eq('contact_user_id', actorId)
-                .eq('status', 'blocked')
-                .maybeSingle();
-            return Boolean(data);
+                .or(
+                    `and(user_id.eq.${recipientId},contact_user_id.eq.${actorId},status.eq.blocked),and(user_id.eq.${actorId},contact_user_id.eq.${recipientId},status.eq.blocked)`
+                )
+                .limit(1);
+            return Boolean(data && data.length > 0);
         },
 
         async createNotification(input: {

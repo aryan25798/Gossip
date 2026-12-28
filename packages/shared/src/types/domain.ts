@@ -90,8 +90,28 @@ export interface MessageItem {
     isEdited?: boolean;
     isDeleted?: boolean;
     isSoftDeleted?: boolean;
+    isPinned?: boolean;
+    pinnedAt?: string | null;
+    pinnedBy?: string | null;
+    isStarred?: boolean;
     deletedFor?: string[];
     timestamp: string;
+}
+
+export type AiAssistMode = 'rewrite' | 'tone' | 'translate' | 'explain' | 'action_items' | 'draft_reply';
+
+export interface UserPreferences {
+    showLastSeen: 'everyone' | 'friends' | 'nobody';
+    showOnlineStatus: boolean;
+    readReceipts: boolean;
+    aiSmartReplies: boolean;
+    aiTone: string;
+    enterToSend: boolean;
+    notifyMessages: boolean;
+    notifyCalls: boolean;
+    notifyFriendRequests: boolean;
+    notifyStatus: boolean;
+    notificationSound: boolean;
 }
 
 export interface UploadEntry {

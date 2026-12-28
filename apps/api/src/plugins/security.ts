@@ -32,6 +32,11 @@ export async function registerSecurityPlugins(app: FastifyInstance, config: AppC
     await app.register(rateLimit, {
         max: config.rateLimitMax,
         timeWindow: config.rateLimitWindowMs,
+        keyGenerator: (req) => req.user?.id || req.ip,
+        allowList: (req) => {
+            const url = req.url || '';
+            return url === '/health' || url.startsWith('/health?') || url.startsWith('/api/v1/health');
+        },
         addHeaders: {
             'x-ratelimit-limit': true,
             'x-ratelimit-remaining': true,

@@ -1191,6 +1191,10 @@ export function formatMessage(row, currentUserId = null) {
         replyTo: row.reply_to || row.replyTo || null,
         reactions: row.reactions || {},
         isSoftDeleted: !!(row.is_deleted || row.isSoftDeleted),
+        isPinned: Boolean(row.is_pinned || row.isPinned),
+        pinnedAt: row.pinned_at || row.pinnedAt || null,
+        pinnedBy: row.pinned_by || row.pinnedBy || null,
+        isStarred: Boolean(row.isStarred),
         deletedFor: row.deleted_for || row.deletedFor || [],
         isDeletedForMe,
         isEdited: !!(row.is_edited || row.isEdited),
@@ -1223,4 +1227,77 @@ export const togglePinChat = chatService.togglePinChat;
 export const toggleMuteChat = chatService.toggleMuteChat;
 export const markMessagesAsDelivered = chatService.markMessagesAsDelivered;
 export const markMessagesAsRead = chatService.markMessagesAsRead;
+
+export async function searchGlobalMessages(query, limit = 25) {
+    if (!query || !query.trim() || !isApiConfigured) return [];
+    try {
+        const res = await apiRequest(`/chats/search?q=${encodeURIComponent(query.trim())}&limit=${limit}`);
+        return (res.messages || []).map((m) => formatMessage(m));
+    } catch {
+        return [];
+    }
+}
+
+export async function listArchivedChats() {
+    if (!isApiConfigured) return [];
+    try {
+        const res = await apiRequest('/chats?archived=true');
+        return (res.conversations || []).filter((c) => c.isArchived);
+    } catch {
+        return [];
+    }
+}
+
+export async function pinMessage(chatId, messageId, pinned) {
+    if (!isApiConfigured || !chatId || !messageId) return { supported: false, pinned: false };
+    return apiRequest(`/chats/${chatId}/messages/${messageId}/pin`, {
+        method: 'PATCH',
+        body: { pinned },
+    });
+}
+
+export async function listPinnedMessages(chatId, viewerUserId) {
+    if (!isApiConfigured || !chatId) return [];
+    try {
+        const res = await apiRequest(`/chats/${chatId}/pinned`);
+        return (res.messages || []).map((m) => formatMessage(m, viewerUserId));
+    } catch {
+        return [];
+    }
+}
+
+export async function starMessage(chatId, messageId) {
+    if (!isApiConfigured || !chatId || !messageId) return { supported: false, starred: false };
+    return apiRequest(`/chats/${chatId}/messages/${messageId}/star`, {
+        method: 'POST',
+    });
+}
+
+export async function unstarMessage(chatId, messageId) {
+    if (!isApiConfigured || !chatId || !messageId) return { supported: false, starred: false };
+    return apiRequest(`/chats/${chatId}/messages/${messageId}/star`, {
+        method: 'DELETE',
+    });
+}
+
+export async function listStarredMessages(chatId, viewerUserId) {
+    if (!isApiConfigured) return [];
+    try {
+        const path = chatId ? `/chats/${chatId}/starred` : '/chats/starred';
+        const res = await apiRequest(path);
+        return (res.messages || []).map((m) => ({ ...formatMessage(m, viewerUserId), isStarred: true }));
+    } catch {
+        return [];
+    }
+}
+
+export async function submitChatReport(chatId, payload) {
+    if (!isApiConfigured || !chatId) {
+        return chatService.reportMessage(payload);
+    }
+    return apiRequest(`/chats/${chatId}/reports`, {
+        method: 'POST',
+        body: payload,
+    });
+}
 export const createGeminiChat = async () => null;

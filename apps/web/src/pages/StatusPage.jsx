@@ -17,11 +17,17 @@ const safeDate = (ts) => {
 };
 
 const StatusPage = () => {
-    const { statuses, myStatus, viewedIds, refreshStatuses } = useStatus();
+    const { statuses, myStatus, viewedIds, loading, refreshStatuses } = useStatus();
     const [viewingGroup, setViewingGroup] = useState(null);
     const [showCreator, setShowCreator] = useState(false);
+    const [creatorMode, setCreatorMode] = useState('text');
     const [showMuted, setShowMuted] = useState(false);
     const [showViewed, setShowViewed] = useState(true);
+
+    const openCreator = (mode = 'text') => {
+        setCreatorMode(mode);
+        setShowCreator(true);
+    };
 
     // Filter Logic — guarded against undefined IDs
     const recentUpdates = statuses.filter(group => {
@@ -35,7 +41,7 @@ const StatusPage = () => {
     });
 
     return (
-        <div className="flex flex-col h-full bg-surface/50 relative max-w-full overflow-hidden pb-20 md:pb-0">
+        <div className="flex flex-col h-full bg-surface/50 relative max-w-full overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between px-4 md:px-6 py-3.5 glass border-b border-border/40 shrink-0 z-20">
                 <div className="flex items-center gap-3">
@@ -49,7 +55,7 @@ const StatusPage = () => {
                 </div>
                 <button
                     type="button"
-                    onClick={() => setShowCreator(true)}
+                    onClick={() => openCreator('text')}
                     className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl gossip-brand-gradient text-white text-xs font-semibold shadow-liquid hover:brightness-110 transition-all"
                 >
                     <IoAdd className="w-4 h-4" /> New Status
@@ -58,7 +64,7 @@ const StatusPage = () => {
 
             <div className="flex-1 overflow-y-auto custom-scrollbar pb-24 max-w-4xl w-full mx-auto px-2 sm:px-4 pt-3 space-y-3">
                 {/* My Status */}
-                <div className="liquid-card p-3.5 md:p-4 flex items-center gap-4 cursor-pointer hover:border-primary/30 transition-all" onClick={() => myStatus ? setViewingGroup(myStatus) : setShowCreator(true)}>
+                <div className="liquid-card p-3.5 md:p-4 flex items-center gap-4 cursor-pointer hover:border-primary/30 transition-all" onClick={() => myStatus ? setViewingGroup(myStatus) : openCreator('text')}>
                     <div className="relative">
                         <Avatar src={myStatus?.user?.photoURL} size="lg" className={myStatus ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : ""} />
                         {!myStatus && (
@@ -95,7 +101,19 @@ const StatusPage = () => {
                 </div>
 
                 {/* Recent Updates */}
-                {recentUpdates.length === 0 ? (
+                {loading && statuses.length === 0 ? (
+                    <div className="liquid-card p-4 space-y-3">
+                        {[1, 2, 3].map((i) => (
+                            <div key={i} className="flex items-center gap-3 animate-pulse">
+                                <div className="w-12 h-12 rounded-full bg-surface-elevated" />
+                                <div className="flex-1 space-y-2">
+                                    <div className="h-3.5 w-32 bg-surface-elevated rounded" />
+                                    <div className="h-3 w-20 bg-surface-elevated rounded" />
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                ) : recentUpdates.length === 0 ? (
                     <div className="liquid-card p-6 text-center text-text-2 text-sm italic">
                         No new updates
                     </div>
@@ -172,10 +190,10 @@ const StatusPage = () => {
 
             {/* Floating Action Buttons */}
             <div className="fixed sm:absolute bottom-24 sm:bottom-6 right-5 sm:right-6 flex flex-col gap-3 z-30">
-                <button className="glass text-text-1 p-3 rounded-2xl shadow-liquid hover:scale-105 active:scale-95 transition-all" onClick={() => setShowCreator(true)} aria-label="Text status">
+                <button className="glass text-text-1 p-3 rounded-2xl shadow-liquid hover:scale-105 active:scale-95 transition-all" onClick={() => openCreator('text')} aria-label="Text status">
                     <IoPencil className="w-5 h-5" />
                 </button>
-                <button className="gossip-brand-gradient text-white p-4 rounded-[20px] shadow-liquid-lg hover:brightness-110 active:scale-95 transition-all" onClick={() => setShowCreator(true)} aria-label="Media status">
+                <button className="gossip-brand-gradient text-white p-4 rounded-[20px] shadow-liquid-lg hover:brightness-110 active:scale-95 transition-all" onClick={() => openCreator('media')} aria-label="Media status">
                     <IoCamera className="w-6 h-6" />
                 </button>
             </div>
@@ -192,6 +210,7 @@ const StatusPage = () => {
             {/* Status Creator Modal */}
             {showCreator && (
                 <StatusCreator
+                    initialMode={creatorMode}
                     onClose={() => setShowCreator(false)}
                     onSuccess={async () => {
                         await refreshStatuses();

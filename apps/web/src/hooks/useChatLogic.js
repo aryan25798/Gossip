@@ -6,39 +6,63 @@ import {
     sendMessage,
     loadOlderMessages,
     resetChatUnreadCount,
+    listPinnedMessages,
+    listStarredMessages,
+    pinMessage as apiPinMessage,
+    starMessage as apiStarMessage,
+    unstarMessage as apiUnstarMessage,
 } from "../services/chatService";
 import { getUsersByIds } from "../services/userService";
-import { preCacheMedia } from "../utils/mediaCache";
+
+function getMillis(t) {
+    if (!t) return 0;
+    if (typeof t.toMillis === 'function') return t.toMillis();
+    if (t instanceof Date) return t.getTime();
+    if (typeof t === 'string') return new Date(t).getTime();
+    if (t.seconds) return t.seconds * 1000;
+    return Number(t) || 0;
+}
 
 export function useChatLogic(chat, currentUser) {
     const chatId = chat?.id;
     const userId = currentUser?.uid || currentUser?.id;
-    const chatKey = `${chatId || ''}:${userId || ''}`;
 
-    const [prevChatKey, setPrevChatKey] = useState(chatKey);
     const [messages, setMessages] = useState([]);
     const [historyMessages, setHistoryMessages] = useState([]);
     const [loading, setLoading] = useState(true);
     const [loadingHistory, setLoadingHistory] = useState(false);
-    const [hasMoreMessages, setHasMoreMessages] = useState(true);
+    const [hasMoreMessages, setHasMoreMessages] = useState(false);
     const [serverResults, setServerResults] = useState([]);
     const [pendingQueue, setPendingQueue] = useState([]);
-    const [rtdbStatus, setRtdbStatus] = useState({});
     const [typingUsers, setTypingUsers] = useState({});
     const [extraProfiles, setExtraProfiles] = useState({});
+    const [pinnedMessages, setPinnedMessages] = useState([]);
+    const [starredIds, setStarredIds] = useState(() => new Set());
+    const [initialUnreadCount, setInitialUnreadCount] = useState(0);
     const fetchedIdsRef = useRef(new Set());
+    const initialUnreadCapturedRef = useRef(null);
 
-    if (chatKey !== prevChatKey) {
-        setPrevChatKey(chatKey);
+    // Reset state cleanly on conversation switch (in effect, never render phase)
+    useEffect(() => {
         setMessages([]);
         setHistoryMessages([]);
         setPendingQueue([]);
-        setHasMoreMessages(true);
+        setHasMoreMessages(false);
         setLoading(Boolean(chatId && userId));
         setServerResults([]);
-        setRtdbStatus({});
         setTypingUsers({});
-    }
+        setExtraProfiles({});
+        setPinnedMessages([]);
+        setStarredIds(new Set());
+        fetchedIdsRef.current.clear();
+        initialUnreadCapturedRef.current = null;
+        if (chatId && typeof chat?.unreadCount === 'number' && chat.unreadCount > 0) {
+            setInitialUnreadCount(chat.unreadCount);
+            initialUnreadCapturedRef.current = chat.unreadCount;
+        } else {
+            setInitialUnreadCount(0);
+        }
+    }, [chatId, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 1. Message Subscription via Supabase Realtime
     useEffect(() => {
@@ -51,7 +75,15 @@ export function useChatLogic(chat, currentUser) {
             if (!isMounted) return;
             setMessages(newMessages);
             setLoading(false);
-            setHasMoreMessages(newMessages.length >= 20);
+            setHasMoreMessages(newMessages.length >= 50);
+        });
+
+        // Load pinned and starred metadata (graceful if migration 0003 not applied yet)
+        listPinnedMessages(chatId, userId).then((list) => {
+            if (isMounted) setPinnedMessages(list);
+        });
+        listStarredMessages(chatId, userId).then((list) => {
+            if (isMounted) setStarredIds(new Set(list.map((m) => m.id)));
         });
 
         return () => {
@@ -63,14 +95,10 @@ export function useChatLogic(chat, currentUser) {
     // 2. Typing Indicator Subscription via Broadcast
     useEffect(() => {
         if (!chatId || !userId) return;
-
         const unsubscribe = subscribeToTyping(chatId, userId, (activeTypersMap) => {
             setTypingUsers(activeTypersMap || {});
         });
-
-        return () => {
-            unsubscribe();
-        };
+        return () => unsubscribe();
     }, [chatId, userId]);
 
     // 3. Pagination: Load older messages
@@ -95,61 +123,151 @@ export function useChatLogic(chat, currentUser) {
         }
     }, [chatId, userId, historyMessages, messages, loadingHistory, hasMoreMessages]);
 
-    // 4. Send Message with Optimistic Queue & Client-ID Reconciliation
-    const handleSendMessage = useCallback(async (text, replyContext, metadata) => {
-        if (!chatId || !userId) return;
-        const messageId = uuidv4();
-        const optimisticMsg = {
-            id: messageId,
-            clientMessageId: messageId,
-            text,
-            content: text,
-            senderId: userId,
-            senderName: currentUser.displayName || currentUser.email,
-            timestamp: new Date().toISOString(),
-            status: 'pending',
-            type: 'text',
-            replyTo: replyContext || null,
-            reactions: {},
-            isOptimistic: true
-        };
-
-        setPendingQueue((prev) => [...prev, optimisticMsg]);
-
-        try {
-            const sentMsg = await sendMessage(chatId, currentUser, text, replyContext, messageId, metadata);
-            setPendingQueue((prev) => prev.filter((m) => m.id !== messageId && m.clientMessageId !== messageId));
-            if (sentMsg) {
-                setMessages((prev) => {
-                    const exists = prev.some(
-                        (m) => m.id === sentMsg.id || (m.clientMessageId && m.clientMessageId === sentMsg.clientMessageId)
-                    );
-                    if (exists) {
-                        return prev.map((m) =>
-                            m.id === sentMsg.id || (sentMsg.clientMessageId && m.clientMessageId === sentMsg.clientMessageId)
-                                ? sentMsg
-                                : m
+    // 4. Send Message with Optimistic Queue, Failed Status & Retry
+    const dispatchSend = useCallback(
+        async (messageId, text, replyContext, metadata) => {
+            try {
+                const sentMsg = await sendMessage(chatId, currentUser, text, replyContext, messageId, metadata);
+                setPendingQueue((prev) => prev.filter((m) => m.id !== messageId && m.clientMessageId !== messageId));
+                if (sentMsg) {
+                    setMessages((prev) => {
+                        const exists = prev.some(
+                            (m) => m.id === sentMsg.id || (m.clientMessageId && m.clientMessageId === sentMsg.clientMessageId)
                         );
-                    }
-                    return [...prev, sentMsg];
+                        if (exists) {
+                            return prev.map((m) =>
+                                m.id === sentMsg.id || (sentMsg.clientMessageId && m.clientMessageId === sentMsg.clientMessageId)
+                                    ? sentMsg
+                                    : m
+                            );
+                        }
+                        return [...prev, sentMsg];
+                    });
+                }
+                return sentMsg;
+            } catch (err) {
+                console.error("Send failed:", err);
+                const errMsg = err?.message || "Failed to send";
+                setPendingQueue((prev) =>
+                    prev.map((m) =>
+                        m.id === messageId || m.clientMessageId === messageId
+                            ? { ...m, status: 'failed', error: errMsg }
+                            : m
+                    )
+                );
+                throw err;
+            }
+        },
+        [chatId, currentUser]
+    );
+
+    const handleSendMessage = useCallback(
+        async (text, replyContext, metadata) => {
+            if (!chatId || !userId) return;
+            const messageId = uuidv4();
+            const optimisticMsg = {
+                id: messageId,
+                clientMessageId: messageId,
+                text,
+                content: text,
+                senderId: userId,
+                senderName: currentUser.displayName || currentUser.email,
+                timestamp: new Date().toISOString(),
+                status: 'pending',
+                type: 'text',
+                replyTo: replyContext || null,
+                reactions: {},
+                isOptimistic: true,
+                _metadata: metadata,
+            };
+
+            setPendingQueue((prev) => [...prev, optimisticMsg]);
+            return dispatchSend(messageId, text, replyContext, metadata);
+        },
+        [chatId, userId, currentUser, dispatchSend]
+    );
+
+    const retryMessage = useCallback(
+        async (messageId) => {
+            const target = pendingQueue.find((m) => m.id === messageId || m.clientMessageId === messageId);
+            if (!target || target.type !== 'text') return;
+            setPendingQueue((prev) =>
+                prev.map((m) =>
+                    m.id === messageId || m.clientMessageId === messageId
+                        ? { ...m, status: 'pending', error: null, timestamp: new Date().toISOString() }
+                        : m
+                )
+            );
+            return dispatchSend(target.clientMessageId || target.id, target.text, target.replyTo, target._metadata);
+        },
+        [pendingQueue, dispatchSend]
+    );
+
+    const discardFailedMessage = useCallback((messageId) => {
+        setPendingQueue((prev) => prev.filter((m) => m.id !== messageId && m.clientMessageId !== messageId));
+    }, []);
+
+    // Auto-retry failed text messages on network reconnect
+    useEffect(() => {
+        const handleOnline = () => {
+            const failed = pendingQueue.filter((m) => m.status === 'failed' && m.type === 'text');
+            for (const msg of failed) {
+                retryMessage(msg.id).catch(() => {});
+            }
+        };
+        window.addEventListener('online', handleOnline);
+        return () => window.removeEventListener('online', handleOnline);
+    }, [pendingQueue, retryMessage]);
+
+    const addOptimisticMedia = useCallback((tempMsg) => {
+        setPendingQueue((prev) => [...prev, { ...tempMsg, isOptimistic: true, status: 'pending' }]);
+    }, []);
+
+    const updateOptimisticMediaProgress = useCallback((tempId, progress) => {
+        setPendingQueue((prev) =>
+            prev.map((m) => (m.id === tempId ? { ...m, progress } : m))
+        );
+    }, []);
+
+    const removeOptimisticMedia = useCallback((tempId) => {
+        setPendingQueue((prev) => prev.filter((m) => m.id !== tempId));
+    }, []);
+
+    const handlePinMessage = useCallback(
+        async (messageId, nextPinned) => {
+            if (!chatId || !messageId) return { supported: false };
+            const res = await apiPinMessage(chatId, messageId, nextPinned);
+            if (res?.supported) {
+                setMessages((prev) =>
+                    prev.map((m) => (m.id === messageId ? { ...m, isPinned: nextPinned } : m))
+                );
+                const refreshed = await listPinnedMessages(chatId, userId);
+                setPinnedMessages(refreshed);
+            }
+            return res;
+        },
+        [chatId, userId]
+    );
+
+    const handleToggleStar = useCallback(
+        async (messageId) => {
+            if (!chatId || !messageId) return { supported: false };
+            const currentlyStarred = starredIds.has(messageId);
+            const res = currentlyStarred
+                ? await apiUnstarMessage(chatId, messageId)
+                : await apiStarMessage(chatId, messageId);
+            if (res?.supported) {
+                setStarredIds((prev) => {
+                    const next = new Set(prev);
+                    if (currentlyStarred) next.delete(messageId);
+                    else next.add(messageId);
+                    return next;
                 });
             }
-        } catch (err) {
-            console.error("Send failed:", err);
-            setPendingQueue((prev) => prev.filter((m) => m.id !== messageId));
-            throw err;
-        }
-    }, [chatId, userId, currentUser]);
-
-    // 5. Time/Ordering Utils & Optimistic Deduplication
-    const getMillis = (t) => {
-        if (!t) return 0;
-        if (typeof t.toMillis === 'function') return t.toMillis();
-        if (t instanceof Date) return t.getTime();
-        if (typeof t === 'string') return new Date(t).getTime();
-        if (t.seconds) return t.seconds * 1000;
-        return Number(t) || 0;
-    };
+            return res;
+        },
+        [chatId, starredIds]
+    );
 
     const activePendingQueue = useMemo(() => {
         if (pendingQueue.length === 0) return pendingQueue;
@@ -163,13 +281,11 @@ export function useChatLogic(chat, currentUser) {
 
     const sortedMessages = useMemo(() => {
         const uniqueMap = new Map();
-
         const process = (m) => {
             if (!m) return;
             const key = m.clientMessageId || m.id;
             uniqueMap.set(key, m);
         };
-
         if (serverResults?.length > 0) serverResults.forEach(process);
         historyMessages.forEach(process);
         messages.forEach(process);
@@ -208,9 +324,7 @@ export function useChatLogic(chat, currentUser) {
             }
         }
         for (const [eid, info] of Object.entries(extraProfiles)) {
-            if (info) {
-                map.set(eid, info);
-            }
+            if (info) map.set(eid, info);
         }
         return map;
     }, [userId, currentUser, chat?.otherUser, chat?.name, chat?.photoURL, chat?.participantInfo, extraProfiles]);
@@ -246,18 +360,21 @@ export function useChatLogic(chat, currentUser) {
                     return next;
                 });
             })
-            .catch(() => {
-                // Keep graceful fallback
-            });
+            .catch(() => {});
         return () => {
             cancelled = true;
         };
     }, [sortedMessages, profileMap]);
 
     const processMessages = useMemo(() => {
+        const pinnedIdSet = new Set(pinnedMessages.map((p) => p.id));
         return sortedMessages.map((msg, i) => {
             const nextMsg = sortedMessages[i + 1];
+            const prevMsg = sortedMessages[i - 1];
             const showTail = !nextMsg || nextMsg.senderId !== msg.senderId || nextMsg.type === 'call_log';
+            const currDay = new Date(getMillis(msg.timestamp)).toDateString();
+            const prevDay = prevMsg ? new Date(getMillis(prevMsg.timestamp)).toDateString() : null;
+            const showDateSeparator = !prevMsg || currDay !== prevDay;
             const profile = msg.senderId ? profileMap.get(msg.senderId) : null;
             const cleanRawName = msg.senderName && msg.senderName !== 'User' ? msg.senderName : '';
             const resolvedName = profile?.displayName || cleanRawName || 'Unknown User';
@@ -267,34 +384,43 @@ export function useChatLogic(chat, currentUser) {
                 senderName: resolvedName,
                 senderPhoto: resolvedPhoto,
                 showTail,
+                showDateSeparator,
+                isPinned: Boolean(msg.isPinned || pinnedIdSet.has(msg.id)),
+                isStarred: Boolean(starredIds.has(msg.id)),
             };
         });
-    }, [sortedMessages, profileMap]);
+    }, [sortedMessages, profileMap, pinnedMessages, starredIds]);
 
-    // Media Pre-cache
-    useEffect(() => {
-        if (messages.length > 0) {
-            const mediaUrls = messages
-                .map((m) => m.mediaUrl || m.fileUrl || m.imageUrl || m.videoUrl)
-                .filter((url) => !!url);
-            if (mediaUrls.length > 0) {
-                preCacheMedia(mediaUrls);
-            }
-        }
-    }, [messages]);
+    const firstUnreadMessageId = useMemo(() => {
+        if (!initialUnreadCount || processMessages.length === 0) return null;
+        const incoming = processMessages.filter((m) => m.senderId !== userId && !m.isOptimistic);
+        if (incoming.length === 0) return null;
+        const idx = Math.max(0, incoming.length - initialUnreadCount);
+        return incoming[idx]?.id || null;
+    }, [initialUnreadCount, processMessages, userId]);
 
     return {
         messages: processMessages,
         loading,
         loadingHistory,
         hasMoreMessages,
-        rtdbStatus,
         typingUsers,
+        pinnedMessages,
+        starredIds,
+        initialUnreadCount,
+        firstUnreadMessageId,
         handleLoadMore,
         handleSendMessage,
+        retryMessage,
+        discardFailedMessage,
+        addOptimisticMedia,
+        updateOptimisticMediaProgress,
+        removeOptimisticMedia,
+        handlePinMessage,
+        handleToggleStar,
         setServerResults,
         setPendingQueue,
         pendingQueue: activePendingQueue,
-        signalMessages: sortedMessages
+        signalMessages: sortedMessages,
     };
 }

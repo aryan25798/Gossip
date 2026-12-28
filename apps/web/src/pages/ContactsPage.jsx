@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { MessageCircle } from "lucide-react";
 import { IoArrowBack, IoCheckmark, IoClose, IoPersonAdd, IoPeopleOutline, IoPlanetOutline } from "react-icons/io5";
 import { BsTelephone, BsCameraVideo, BsSearch } from "react-icons/bs";
 import { Avatar } from "../components/ui/Avatar";
@@ -16,7 +17,8 @@ const ContactsPage = () => {
     const navigate = useNavigate();
     const { startCall } = useCall();
     const { currentUser } = useAuth();
-    const { sendRequest, acceptRequest, rejectRequest, getFriendStatus, incomingRequests, friends } = useFriend();
+    const currentUid = currentUser?.uid || currentUser?.id;
+    const { sendRequest, cancelRequest, acceptRequest, rejectRequest, getFriendStatus, incomingRequests, friends } = useFriend();
 
     const [searchTerm, setSearchTerm] = useState("");
     const [searchResults, setSearchResults] = useState([]);
@@ -78,13 +80,14 @@ const ContactsPage = () => {
     }, [friends]);
 
     const loadInitialGlobalUsers = useCallback(async () => {
+        if (!currentUid) return;
         setLoading(true);
-        const { users, lastDoc: newLastDoc } = await getPagedUsers(null, 20, currentUser?.uid);
+        const { users, lastDoc: newLastDoc } = await getPagedUsers(null, 20, currentUid);
         setGlobalUsers(users);
         setLastDoc(newLastDoc);
         setHasMore(users.length === 20);
         setLoading(false);
-    }, [currentUser?.uid]);
+    }, [currentUid]);
 
     // Initial load for Discover
     useEffect(() => {
@@ -94,9 +97,9 @@ const ContactsPage = () => {
     }, [view, globalUsers.length, loadInitialGlobalUsers]);
 
     const loadMoreGlobalUsers = async () => {
-        if (loadingMore || !hasMore || !!searchTerm) return;
+        if (loadingMore || !hasMore || !!searchTerm || !currentUid) return;
         setLoadingMore(true);
-        const { users, lastDoc: newLastDoc } = await getPagedUsers(lastDoc, 20, currentUser?.uid);
+        const { users, lastDoc: newLastDoc } = await getPagedUsers(lastDoc, 20, currentUid);
         if (users.length > 0) {
             setGlobalUsers(prev => [...prev, ...users]);
             setLastDoc(newLastDoc);
@@ -107,13 +110,19 @@ const ContactsPage = () => {
         setLoadingMore(false);
     };
 
-    // Handle Search
+    // Handle Search (Discover runs server search; Friends filters locally)
     useEffect(() => {
+        if (view !== 'discover') {
+            setSearchResults([]);
+            setSearchLastDoc(null);
+            setSearchHasMore(false);
+            return;
+        }
         const delayDebounce = setTimeout(async () => {
-            if (searchTerm.trim().length > 0) {
+            if (searchTerm.trim().length > 0 && currentUid) {
                 setLoading(true);
                 try {
-                    const { users, lastDoc: newLastDoc } = await searchUsersPaged(searchTerm, currentUser.uid, null, 20);
+                    const { users, lastDoc: newLastDoc } = await searchUsersPaged(searchTerm, currentUid, null, 20);
                     setSearchResults(users);
                     setSearchLastDoc(newLastDoc);
                     setSearchHasMore(users.length === 20);
@@ -127,15 +136,15 @@ const ContactsPage = () => {
                 setSearchLastDoc(null);
                 setSearchHasMore(false);
             }
-        }, 300); // 300ms for large-scale debouncing
+        }, 300);
         return () => clearTimeout(delayDebounce);
-    }, [searchTerm, currentUser.uid]);
+    }, [searchTerm, currentUid, view]);
 
     const loadMoreSearchResults = async () => {
-        if (loadingMore || !searchHasMore || !searchTerm) return;
+        if (loadingMore || !searchHasMore || !searchTerm || !currentUid) return;
         setLoadingMore(true);
         try {
-            const { users, lastDoc: newLastDoc } = await searchUsersPaged(searchTerm, currentUser.uid, searchLastDoc, 20);
+            const { users, lastDoc: newLastDoc } = await searchUsersPaged(searchTerm, currentUid, searchLastDoc, 20);
             if (users.length > 0) {
                 setSearchResults(prev => [...prev, ...users]);
                 setSearchLastDoc(newLastDoc);
@@ -222,19 +231,24 @@ const ContactsPage = () => {
 
                     <div className="flex items-center gap-2 shrink-0">
                         {isFriend ? (
-                            <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <button className="p-2.5 text-primary bg-primary/5 hover:bg-primary/10 rounded-full transition-colors" onClick={(e) => handleCall(e, contact, 'audio')} title="Audio Call"><BsTelephone className="w-5 h-5" /></button>
-                                <button className="p-2.5 text-primary bg-primary/5 hover:bg-primary/10 rounded-full transition-colors" onClick={(e) => handleCall(e, contact, 'video')} title="Video Call"><BsCameraVideo className="w-5 h-5" /></button>
-                                <Link to={`/c/${contact.id}`} onClick={handleContactClick} className="p-2.5 text-primary bg-primary/5 hover:bg-primary/10 rounded-full transition-colors" title="Message"><IoPeopleOutline className="w-5 h-5" /></Link>
+                            <div className="flex gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                                <button className="p-2.5 text-primary bg-primary/5 hover:bg-primary/10 rounded-full transition-colors" onClick={(e) => handleCall(e, contact, 'audio')} title="Audio Call" aria-label="Audio call"><BsTelephone className="w-4 h-4 sm:w-5 sm:h-5" /></button>
+                                <button className="p-2.5 text-primary bg-primary/5 hover:bg-primary/10 rounded-full transition-colors" onClick={(e) => handleCall(e, contact, 'video')} title="Video Call" aria-label="Video call"><BsCameraVideo className="w-4 h-4 sm:w-5 sm:h-5" /></button>
+                                <Link to={`/c/${contact.id}`} onClick={handleContactClick} className="p-2.5 text-primary bg-primary/5 hover:bg-primary/10 rounded-full transition-colors" title="Message" aria-label="Send message"><MessageCircle className="w-4 h-4 sm:w-5 sm:h-5" /></Link>
                             </div>
                         ) : isSent ? (
-                            <span className="flex items-center gap-2 text-xs font-bold text-text-2 bg-surface-elevated pl-3 pr-4 py-2 rounded-full border border-border/50 select-none shadow-sm">
+                            <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); cancelRequest?.(contact.id); }}
+                                title="Click to cancel request"
+                                className="flex items-center gap-2 text-xs font-bold text-text-2 bg-surface-elevated hover:bg-rose-500/10 hover:text-rose-500 pl-3 pr-4 py-2 rounded-full border border-border/50 transition-colors shadow-sm"
+                            >
                                 <span className="relative flex h-2 w-2">
                                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-yellow-400 opacity-75"></span>
                                     <span className="relative inline-flex rounded-full h-2 w-2 bg-yellow-500"></span>
                                 </span>
-                                REQUEST SENT
-                            </span>
+                                CANCEL
+                            </button>
                         ) : isReceived ? (
                             <button onClick={() => setView('requests')} className="flex items-center gap-1 text-xs font-bold text-white bg-primary px-4 py-2 rounded-full hover:bg-primary-dark transition-all shadow-md active:scale-95">
                                 RESPOND
@@ -254,17 +268,23 @@ const ContactsPage = () => {
         );
     };
 
-    const getDisplayData = () => {
-        if (searchTerm) return searchResults;
-        if (view === 'friends') return friendUsers;
-        if (view === 'discover') return globalUsers;
+    const displayData = useMemo(() => {
+        if (view === 'friends') {
+            const q = searchTerm.trim().toLowerCase();
+            if (!q) return friendUsers;
+            return friendUsers.filter((u) =>
+                (u.displayName || u.name || '').toLowerCase().includes(q) ||
+                (u.email || '').toLowerCase().includes(q)
+            );
+        }
+        if (view === 'discover') {
+            return searchTerm.trim() ? searchResults : globalUsers;
+        }
         return [];
-    };
-
-    const displayData = getDisplayData();
+    }, [view, searchTerm, friendUsers, searchResults, globalUsers]);
 
     return (
-        <div className="flex flex-col h-full bg-surface/50 relative max-w-full overflow-hidden pb-20 md:pb-0">
+        <div className="flex flex-col h-full bg-surface/50 relative max-w-full overflow-hidden">
             {/* Header */}
             <div className="glass px-4 md:px-6 py-3.5 flex items-center gap-4 border-b border-border/40 shrink-0 z-20">
                 <Link to="/" className="md:hidden text-text-1 hover:bg-surface-elevated p-2 rounded-xl transition-colors" aria-label="Back to chats">
@@ -298,7 +318,7 @@ const ContactsPage = () => {
                 <div className="p-3 bg-surface z-10 border-b border-border/30 space-y-3">
                     <div className="relative group">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-2 group-focus-within:text-primary transition-colors"><BsSearch className="w-4 h-4" /></span>
-                        <Input placeholder={view === 'friends' ? "Search your friends..." : "Find new people globaly..."} value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10 h-10 bg-surface-elevated border-none placeholder:text-text-2/60 focus-visible:ring-1 focus-visible:ring-primary/50 rounded-xl text-sm transition-all" />
+                        <Input placeholder={view === 'friends' ? "Search your friends..." : "Find new people globally..."} value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10 h-10 bg-surface-elevated border-none placeholder:text-text-2/60 focus-visible:ring-1 focus-visible:ring-primary/50 rounded-xl text-sm transition-all" />
                     </div>
                 </div>
             )}

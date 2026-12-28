@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { FaMicrophone, FaMicrophoneSlash, FaPhoneSlash, FaVolumeUp, FaVolumeMute } from 'react-icons/fa';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 
 export default function ActiveVoiceCall({
     callState,
@@ -8,8 +8,7 @@ export default function ActiveVoiceCall({
     onToggleMute,
     onToggleSpeaker,
     isMuted,
-    isSpeakerOn,
-    activeRemoteStream
+    isSpeakerOn = true,
 }) {
     const [duration, setDuration] = useState(0);
     const { otherUser, connectionState } = callState;
@@ -52,13 +51,18 @@ export default function ActiveVoiceCall({
 
             <div className="voice-footer-v10">
                 <div className="connection-status-v10">
-                    {connectionState === 'reconnecting' ? 'Reconnecting...' : 'Voice Call'}
+                    {connectionState === 'reconnecting' || connectionState === 'disconnected'
+                        ? 'Reconnecting...'
+                        : connectionState === 'failed'
+                            ? 'Connection failed'
+                            : 'Connected'}
                 </div>
 
                 <div className="voice-controls-v10">
                     <button
                         className={`voice-btn-v10 ${isSpeakerOn ? 'active-v10' : ''}`}
                         onClick={onToggleSpeaker}
+                        aria-label={isSpeakerOn ? 'Mute speaker' : 'Unmute speaker'}
                     >
                         {isSpeakerOn ? <FaVolumeUp /> : <FaVolumeMute />}
                     </button>
@@ -66,24 +70,16 @@ export default function ActiveVoiceCall({
                     <button
                         className={`voice-btn-v10 ${isMuted ? 'active-v10' : ''}`}
                         onClick={onToggleMute}
+                        aria-label={isMuted ? 'Unmute microphone' : 'Mute microphone'}
                     >
                         {isMuted ? <FaMicrophoneSlash /> : <FaMicrophone />}
                     </button>
 
-                    <button className="voice-btn-v10 end-v10" onClick={onEnd}>
+                    <button className="voice-btn-v10 end-v10" onClick={onEnd} aria-label="End call">
                         <FaPhoneSlash />
                     </button>
                 </div>
             </div>
-
-            {/* Hidden audio element for remote stream */}
-            {activeRemoteStream && (
-                <audio
-                    autoPlay
-                    ref={el => { if (el) el.srcObject = activeRemoteStream }}
-                    className="remote-audio-v9 hidden"
-                />
-            )}
 
             <style>{`
                 .active-voice-call-v10 {

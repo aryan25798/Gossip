@@ -21,6 +21,28 @@ const LocationSchema = z.object({
     userAgent: z.string().max(300).optional(),
 });
 
+const PreferencesSchema = z.object({
+    showLastSeen: z.enum(['everyone', 'friends', 'nobody']).optional(),
+    showOnlineStatus: z.boolean().optional(),
+    readReceipts: z.boolean().optional(),
+    aiSmartReplies: z.boolean().optional(),
+    aiTone: z.string().max(40).optional(),
+    enterToSend: z.boolean().optional(),
+    notifyMessages: z.boolean().optional(),
+    notifyCalls: z.boolean().optional(),
+    notifyFriendRequests: z.boolean().optional(),
+    notifyStatus: z.boolean().optional(),
+    notificationSound: z.boolean().optional(),
+});
+
+const TargetUserParamSchema = z.object({
+    targetUserId: z.string().uuid(),
+});
+
+const DeletionRequestSchema = z.object({
+    reason: z.string().max(500).optional(),
+});
+
 export function createUsersController(userService: UserService) {
     return {
         async me(request: FastifyRequest, reply: FastifyReply) {
@@ -44,6 +66,39 @@ export function createUsersController(userService: UserService) {
             const body = LocationSchema.parse(request.body);
             const res = await userService.updateLocation(request.user!.id, body);
             return sendSuccess(reply, res);
+        },
+
+        async getPreferences(request: FastifyRequest, reply: FastifyReply) {
+            const preferences = await userService.getPreferences(request.user!.id);
+            return sendSuccess(reply, { preferences });
+        },
+
+        async updatePreferences(request: FastifyRequest, reply: FastifyReply) {
+            const body = PreferencesSchema.parse(request.body);
+            const res = await userService.updatePreferences(request.user!.id, body);
+            return sendSuccess(reply, res);
+        },
+
+        async listBlocked(request: FastifyRequest, reply: FastifyReply) {
+            const blocked = await userService.listBlocked(request.user!.id);
+            return sendSuccess(reply, { blocked });
+        },
+
+        async unblockUser(request: FastifyRequest, reply: FastifyReply) {
+            const { targetUserId } = TargetUserParamSchema.parse(request.params);
+            const res = await userService.unblockUser(request.user!.id, targetUserId);
+            return sendSuccess(reply, res);
+        },
+
+        async exportData(request: FastifyRequest, reply: FastifyReply) {
+            const data = await userService.exportData(request.user!.id);
+            return sendSuccess(reply, data);
+        },
+
+        async requestDeletion(request: FastifyRequest, reply: FastifyReply) {
+            const body = DeletionRequestSchema.parse(request.body || {});
+            const res = await userService.requestDeletion(request.user!.id, body.reason);
+            return sendSuccess(reply, res, 202);
         },
     };
 }

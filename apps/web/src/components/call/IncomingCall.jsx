@@ -1,12 +1,19 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { FaPhone, FaPhoneSlash, FaCommentAlt, FaClock } from 'react-icons/fa';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 
 export default function IncomingCall({ callState, onAnswer, onReject }) {
+    const navigate = useNavigate();
     const { otherUser } = callState;
 
-    // SoundService handles ringtone and vibration centrally with safety checks.
-    // Removed duplicate navigator.vibrate calls to fix browser intervention policies.
+    const handleQuickMessage = () => {
+        const callerId = otherUser?.id || otherUser?.uid;
+        onReject?.();
+        if (callerId) {
+            navigate(`/c/${callerId}`);
+        }
+    };
 
     return (
         <motion.div
@@ -30,14 +37,14 @@ export default function IncomingCall({ callState, onAnswer, onReject }) {
 
                 <h2 className="caller-name-v7">{otherUser.displayName}</h2>
                 <p className="call-status-v7">
-                    {callState.status === 'ringing' ? `WhatsApp ${callState.type === 'video' ? 'video' : 'audio'} call` : 'Connecting...'}
+                    {callState.status === 'ringing' ? `Gossip ${callState.type === 'video' ? 'video' : 'audio'} call` : 'Connecting...'}
                 </p>
             </div>
 
             <div className="actions-footer-v7">
                 <div className="secondary-actions-v7">
                     <div className="action-item-v7">
-                        <button className="small-btn-v7"><FaCommentAlt /></button>
+                        <button className="small-btn-v7" onClick={handleQuickMessage} aria-label="Reply with message"><FaCommentAlt /></button>
                         <span>Message</span>
                     </div>
                 </div>

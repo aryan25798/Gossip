@@ -1,51 +1,247 @@
-import React, { useState, useEffect, useRef } from "react";
-import { FaRegSmile, FaPaperclip, FaMicrophone, FaPaperPlane, FaTimes } from "react-icons/fa";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { Smile, Paperclip, Mic, Send, X, Trash2, Square } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Input } from "../ui/Input";
+import toast from "react-hot-toast";
 import { Button } from "../ui/Button";
 import { getSmartReplies } from "../../services/AIAgentService";
 import { chatService } from "../../services/chatService";
+import { useFriend } from "../../contexts/FriendContext";
+
+const EMOJI_GROUPS = [
+    ["😀", "😃", "😄", "😁", "😅", "😂", "🤣", "😊", "😇", "🙂", "😉", "😍", "🥰", "😘", "😎", "🤩"],
+    ["👍", "👎", "👏", "🙌", "🤝", "🙏", "💪", "✌️", "🤞", "👌", "❤️", "🧡", "💛", "💚", "💙", "💜"],
+    ["🔥", "✨", "🎉", "🎊", "💯", "⭐", "🚀", "💡", "⚡", "🌟", "🎶", "🎵", "📸", "🎬", "📎", "📍"],
+    ["🤔", "🤨", "😐", "😑", "🙄", "😬", "😴", "😮", "🤯", "😢", "😭", "😤", "😡", "🥺", "🥳", "🤗"],
+];
+
+function getDraftKey(chatId) {
+    return chatId ? `gossip_draft_${chatId}` : null;
+}
+
+function readLocalPref(key, fallback) {
+    try {
+        const raw = localStorage.getItem("gossip_user_prefs");
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return parsed[key] !== undefined ? parsed[key] : fallback;
+    } catch {
+        return fallback;
+    }
+}
 
 export function MessageInput({
     handleSendMessage,
     handleFileUpload,
+    handleVoiceNoteUpload,
+    onEditLastMessage,
     replyTo,
     setReplyTo,
     inputRef,
     chat,
     otherUser,
     messages,
-    currentUser
+    currentUser,
 }) {
-    const [text, setText] = useState("");
+    const draftKey = getDraftKey(chat?.id);
+    const [text, setText] = useState(() => {
+        if (!draftKey) return "";
+        try { return localStorage.getItem(draftKey) || ""; } catch { return ""; }
+    });
     const [suggestions, setSuggestions] = useState([]);
     const [isSending, setIsSending] = useState(false);
-    const typingTimeoutRef = useRef(null);
+    const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+    const [isRecording, setIsRecording] = useState(false);
+    const [recordingSec, setRecordingSec] = useState(0);
 
+    const typingTimeoutRef = useRef(null);
+    const lastTypingSentRef = useRef(0);
+    const lastSmartReplyMsgIdRef = useRef(null);
+    const mediaRecorderRef = useRef(null);
+    const recordChunksRef = useRef([]);
+    const recordTimerRef = useRef(null);
+    const emojiRef = useRef(null);
+    const { acceptRequest, blockUser, incomingRequests } = useFriend() || {};
+
+    // Sync draft when switching chats
     useEffect(() => {
-        const fetchSuggestions = async () => {
-            if (!messages || messages.length === 0) return;
-            const lastMessage = messages[messages.length - 1];
-            if (lastMessage.senderId === otherUser.uid && lastMessage.type === 'text') {
-                try {
-                    const replies = await getSmartReplies(messages.slice(-5));
-                    setSuggestions(replies);
-                } catch (e) {
-                    console.warn("Smart replies failed:", e);
-                }
-            } else {
-                setSuggestions([]);
+        if (!draftKey) {
+            setText("");
+            return;
+        }
+        try {
+            setText(localStorage.getItem(draftKey) || "");
+        } catch {
+            setText("");
+        }
+        setSuggestions([]);
+        setShowEmojiPicker(false);
+        lastSmartReplyMsgIdRef.current = null;
+    }, [draftKey]);
+
+    // Persist draft per chat
+    useEffect(() => {
+        if (!draftKey) return;
+        try {
+            if (text) localStorage.setItem(draftKey, text);
+            else localStorage.removeItem(draftKey);
+        } catch {
+            // ignore storage errors
+        }
+    }, [draftKey, text]);
+
+    // Close emoji picker on click outside / Escape
+    useEffect(() => {
+        if (!showEmojiPicker) return;
+        const onClick = (e) => {
+            if (emojiRef.current && !emojiRef.current.contains(e.target)) {
+                setShowEmojiPicker(false);
             }
         };
+        const onKey = (e) => {
+            if (e.key === "Escape") setShowEmojiPicker(false);
+        };
+        document.addEventListener("mousedown", onClick);
+        document.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("mousedown", onClick);
+            document.removeEventListener("keydown", onKey);
+        };
+    }, [showEmojiPicker]);
 
-        const timer = setTimeout(fetchSuggestions, 800);
-        return () => clearTimeout(timer);
-    }, [messages, otherUser.uid]);
+    // Clear typing timer & recorder on unmount
+    useEffect(() => {
+        return () => {
+            if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+            if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+                try { mediaRecorderRef.current.stop(); } catch { /* ignore */ }
+            }
+        };
+    }, []);
+
+    // Smart Replies: fetch once per unique incoming text message & respect preference
+    useEffect(() => {
+        if (!readLocalPref("aiSmartReplies", true)) {
+            setSuggestions([]);
+            return;
+        }
+        if (!messages || messages.length === 0 || !otherUser?.uid) return;
+        const lastMessage = messages[messages.length - 1];
+        if (!lastMessage?.id || lastMessage.isOptimistic) return;
+        if (lastMessage.senderId !== otherUser.uid || lastMessage.type !== "text") {
+            setSuggestions([]);
+            return;
+        }
+        if (lastSmartReplyMsgIdRef.current === lastMessage.id) return;
+        lastSmartReplyMsgIdRef.current = lastMessage.id;
+
+        let cancelled = false;
+        const timer = setTimeout(async () => {
+            try {
+                const replies = await getSmartReplies(messages.slice(-5));
+                if (!cancelled) setSuggestions(replies || []);
+            } catch {
+                // Silent if AI is unconfigured
+            }
+        }, 800);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [messages, otherUser?.uid]);
+
+    const stopRecordingTracks = useCallback((recorder) => {
+        try {
+            recorder?.stream?.getTracks?.().forEach((t) => t.stop());
+        } catch {
+            // ignore
+        }
+    }, []);
+
+    const startRecording = async () => {
+        if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+            toast.error("Voice recording is not supported in this browser.");
+            return;
+        }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+                ? "audio/webm"
+                : MediaRecorder.isTypeSupported("audio/mp4")
+                ? "audio/mp4"
+                : "";
+            const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+            recordChunksRef.current = [];
+            recorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) recordChunksRef.current.push(e.data);
+            };
+            recorder.start();
+            mediaRecorderRef.current = recorder;
+            setIsRecording(true);
+            setRecordingSec(0);
+            recordTimerRef.current = setInterval(() => {
+                setRecordingSec((s) => s + 1);
+            }, 1000);
+        } catch (err) {
+            toast.error(err?.name === "NotAllowedError" ? "Microphone permission denied." : "Could not start recording.");
+        }
+    };
+
+    const cancelRecording = () => {
+        if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+        const rec = mediaRecorderRef.current;
+        if (rec && rec.state !== "inactive") {
+            rec.onstop = () => stopRecordingTracks(rec);
+            rec.stop();
+        } else {
+            stopRecordingTracks(rec);
+        }
+        mediaRecorderRef.current = null;
+        recordChunksRef.current = [];
+        setIsRecording(false);
+        setRecordingSec(0);
+    };
+
+    const finishAndSendRecording = () => {
+        if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+        const rec = mediaRecorderRef.current;
+        if (!rec || rec.state === "inactive") {
+            setIsRecording(false);
+            return;
+        }
+        rec.onstop = async () => {
+            stopRecordingTracks(rec);
+            const finalMime = rec.mimeType || "audio/webm";
+            const ext = finalMime.includes("mp4") ? "m4a" : "webm";
+            const blob = new Blob(recordChunksRef.current, { type: finalMime });
+            recordChunksRef.current = [];
+            mediaRecorderRef.current = null;
+            setIsRecording(false);
+            setRecordingSec(0);
+
+            if (blob.size < 256) {
+                toast.error("Voice note was too short.");
+                return;
+            }
+            const file = new File([blob], `voice_note_${Date.now()}.${ext}`, { type: finalMime });
+            if (handleVoiceNoteUpload) {
+                handleVoiceNoteUpload(file);
+            } else {
+                handleFileUpload?.({ target: { files: [file], value: "" } });
+            }
+        };
+        rec.stop();
+    };
 
     const handleSuggestionClick = (suggestion) => {
         setText(suggestion);
         setSuggestions([]);
-        inputRef.current?.focus();
+        inputRef?.current?.focus();
+    };
+
+    const handleInsertEmoji = (emoji) => {
+        setText((prev) => `${prev}${emoji}`);
+        inputRef?.current?.focus();
     };
 
     const onInputChange = (e) => {
@@ -55,8 +251,11 @@ export function MessageInput({
         const currentId = currentUser?.uid || currentUser?.id;
         if (!chat?.id || !currentId) return;
 
-        // Typing indicator
-        chatService.setTypingStatus(chat.id, currentId, true);
+        const now = Date.now();
+        if (now - lastTypingSentRef.current >= 1500) {
+            lastTypingSentRef.current = now;
+            chatService.setTypingStatus(chat.id, currentId, true);
+        }
         if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
         typingTimeoutRef.current = setTimeout(() => {
             chatService.setTypingStatus(chat.id, currentId, false);
@@ -67,26 +266,59 @@ export function MessageInput({
         if (e) e.preventDefault();
         const textToSend = text.trim();
         if (!textToSend && !replyTo) return;
+        if (isSending) return;
 
         setIsSending(true);
-        const savedText = text;
         const savedReply = replyTo;
-
-        setText(""); // Clear immediately
+        setText("");
+        if (draftKey) {
+            try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+        }
 
         try {
             await handleSendMessage(textToSend, savedReply);
             setSuggestions([]);
+            setShowEmojiPicker(false);
             const currentId = currentUser?.uid || currentUser?.id;
             if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-            chatService.setTypingStatus(chat.id, currentId, false);
+            if (chat?.id && currentId) chatService.setTypingStatus(chat.id, currentId, false);
         } catch (err) {
-            // Restore on failure
-            setText(savedText);
-            setReplyTo(savedReply);
-            alert(`Failed to send: ${err.message || 'Check connection'}`);
+            toast.error(`Message queued as failed: ${err?.message || "Check connection"}`);
         } finally {
             setIsSending(false);
+        }
+    };
+
+    const handleKeyDown = (e) => {
+        const enterToSend = readLocalPref("enterToSend", true);
+        if (e.key === "Enter" && !e.shiftKey && enterToSend) {
+            e.preventDefault();
+            onSubmit();
+        } else if (e.key === "ArrowUp" && !text && onEditLastMessage) {
+            onEditLastMessage();
+        } else if (e.key === "Escape" && replyTo) {
+            setReplyTo(null);
+        }
+    };
+
+    const formatRecTime = (secs) => {
+        const m = Math.floor(secs / 60);
+        const s = secs % 60;
+        return `${m}:${String(s).padStart(2, "0")}`;
+    };
+
+    const handleAcceptPending = async () => {
+        const req = (incomingRequests || []).find((r) => r.fromId === otherUser?.uid);
+        if (req && acceptRequest) {
+            await acceptRequest(req);
+            toast.success("Message request accepted.");
+        }
+    };
+
+    const handleBlockPending = async () => {
+        if (otherUser?.uid && blockUser) {
+            await blockUser(otherUser.uid);
+            toast.success("User blocked.");
         }
     };
 
@@ -96,16 +328,17 @@ export function MessageInput({
             <AnimatePresence>
                 {suggestions.length > 0 && (
                     <motion.div
-                        initial={{ opacity: 0, y: 10 }}
+                        initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 10 }}
-                        className="flex gap-2 px-4 py-3 bg-transparent overflow-x-auto no-scrollbar scroll-smooth"
+                        exit={{ opacity: 0, y: 8 }}
+                        className="flex gap-2 px-3 py-2 bg-transparent overflow-x-auto no-scrollbar scroll-smooth"
                     >
                         {suggestions.map((suggestion, idx) => (
                             <button
                                 key={idx}
+                                type="button"
                                 onClick={() => handleSuggestionClick(suggestion)}
-                                className="whitespace-nowrap bg-surface border border-border/50 text-text-1 text-[13px] px-4 py-1.5 rounded-full shadow-sm hover:border-primary/50 hover:bg-surface-elevated transition-all duration-200 active:scale-95 font-medium"
+                                className="whitespace-nowrap bg-surface border border-border/60 text-text-1 text-xs px-3.5 py-1.5 rounded-full shadow-sm hover:border-primary/50 hover:bg-surface-elevated transition-all active:scale-95 font-medium"
                             >
                                 {suggestion}
                             </button>
@@ -113,11 +346,42 @@ export function MessageInput({
                         <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 rounded-full shrink-0"
+                            aria-label="Dismiss smart replies"
+                            className="h-7 w-7 rounded-full shrink-0"
                             onClick={() => setSuggestions([])}
                         >
-                            <FaTimes size={10} className="text-text-2" />
+                            <X className="w-3 h-3 text-text-2" />
                         </Button>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
+            {/* Emoji Picker Popover */}
+            <AnimatePresence>
+                {showEmojiPicker && (
+                    <motion.div
+                        ref={emojiRef}
+                        initial={{ opacity: 0, y: 8, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                        className="absolute bottom-[74px] left-3 w-[290px] sm:w-[320px] max-w-[calc(100vw-24px)] liquid-card p-3 z-50"
+                    >
+                        <div className="space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
+                            {EMOJI_GROUPS.map((group, gIdx) => (
+                                <div key={gIdx} className="grid grid-cols-8 gap-1">
+                                    {group.map((emoji) => (
+                                        <button
+                                            key={emoji}
+                                            type="button"
+                                            onClick={() => handleInsertEmoji(emoji)}
+                                            className="h-8 w-8 rounded-lg hover:bg-surface-elevated flex items-center justify-center text-lg transition-transform hover:scale-110"
+                                        >
+                                            {emoji}
+                                        </button>
+                                    ))}
+                                </div>
+                            ))}
+                        </div>
                     </motion.div>
                 )}
             </AnimatePresence>
@@ -125,74 +389,123 @@ export function MessageInput({
             {/* Input Toolbar */}
             <div className="px-2 md:px-4 py-2 md:py-3 border-t border-border/30 bg-transparent relative transition-all">
                 <div className="glass rounded-[24px] px-2 md:px-3 py-1.5 flex items-end gap-1 md:gap-2 shadow-sm">
-                    {chat.status === 'pending' ? (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            className="w-full py-3 flex flex-col items-center gap-3"
-                        >
-                            <p className="text-[13px] text-text-2 font-medium">Accept message request from {otherUser.displayName}?</p>
+                    {chat?.status === "pending" ? (
+                        <div className="w-full py-2.5 flex flex-col items-center gap-2.5">
+                            <p className="text-xs text-text-2 font-medium">
+                                Accept message request from {otherUser?.displayName || "this user"}?
+                            </p>
                             <div className="flex gap-2">
-                                <Button variant="surface" size="sm" className="text-red-500 hover:bg-red-50 transition-colors h-8">Block</Button>
-                                <Button size="sm" className="shadow-liquid h-8">Accept</Button>
+                                <Button variant="surface" size="sm" onClick={handleBlockPending} className="text-rose-500 h-8">
+                                    Block
+                                </Button>
+                                <Button size="sm" onClick={handleAcceptPending} className="h-8">
+                                    Accept
+                                </Button>
                             </div>
-                        </motion.div>
+                        </div>
+                    ) : isRecording ? (
+                        <div className="w-full flex items-center justify-between gap-3 py-1 px-2">
+                            <button
+                                type="button"
+                                onClick={cancelRecording}
+                                aria-label="Cancel voice recording"
+                                className="p-2 rounded-xl text-rose-500 hover:bg-rose-500/10 transition-colors"
+                            >
+                                <Trash2 className="w-4 h-4" />
+                            </button>
+                            <div className="flex items-center gap-2 text-sm font-semibold text-text-1">
+                                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
+                                <span>Recording {formatRecTime(recordingSec)}</span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={finishAndSendRecording}
+                                aria-label="Send voice note"
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl gossip-brand-gradient text-white text-xs font-semibold shadow-liquid"
+                            >
+                                <Square className="w-3 h-3 fill-white" />
+                                Send
+                            </button>
+                        </div>
                     ) : (
                         <>
                             <div className="flex items-center gap-0.5 md:gap-1 mb-0.5 shrink-0">
-                                <Button variant="ghost" size="icon" aria-label="Emoji" className="rounded-xl text-text-2 hover:text-primary transition-colors min-w-[36px] min-h-[36px] w-9 h-9 md:w-10 md:h-10 flex items-center justify-center">
-                                    <FaRegSmile className="text-lg md:text-xl" />
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="Emoji"
+                                    onClick={() => setShowEmojiPicker((v) => !v)}
+                                    className="rounded-xl text-text-2 hover:text-primary transition-colors min-w-[36px] min-h-[36px] w-9 h-9 md:w-10 md:h-10 flex items-center justify-center"
+                                >
+                                    <Smile className="w-5 h-5" />
                                 </Button>
                                 <label className="relative cursor-pointer" aria-label="Attach file">
                                     <div className="rounded-xl text-text-2 hover:text-primary transition-colors min-w-[36px] min-h-[36px] w-9 h-9 md:w-10 md:h-10 flex items-center justify-center hover:bg-surface-elevated/80">
-                                        <FaPaperclip className="text-base md:text-lg" />
+                                        <Paperclip className="w-[18px] h-[18px]" />
                                         <input type="file" name="file-upload" id="file-upload" hidden onChange={handleFileUpload} />
                                     </div>
                                 </label>
                             </div>
 
-                            <form className="flex-1 flex flex-col gap-1 relative mb-0.5" onSubmit={onSubmit}>
+                            <form className="flex-1 flex flex-col gap-1 relative mb-0.5 min-w-0" onSubmit={onSubmit}>
                                 {replyTo && (
                                     <motion.div
-                                        initial={{ opacity: 0, y: 10 }}
+                                        initial={{ opacity: 0, y: 8 }}
                                         animate={{ opacity: 1, y: 0 }}
-                                        className="bg-surface-elevated/90 p-2 md:p-2.5 rounded-xl border-l-[3px] border-primary flex justify-between items-center mb-1 shadow-sm"
+                                        className="bg-surface-elevated/90 p-2 rounded-xl border-l-[3px] border-primary flex justify-between items-center mb-1 shadow-sm"
                                     >
-                                        <div className="flex flex-col overflow-hidden">
-                                            <span className="text-[11px] font-bold text-primary">{replyTo.senderName}</span>
+                                        <div className="flex flex-col overflow-hidden min-w-0">
+                                            <span className="text-[11px] font-bold text-primary truncate">{replyTo.senderName}</span>
                                             <p className="text-[12px] text-text-2 truncate">{replyTo.text}</p>
                                         </div>
-                                        <Button variant="ghost" size="icon" onClick={() => setReplyTo(null)} className="h-6 w-6 rounded-full shrink-0">
-                                            <FaTimes className="text-[10px]" />
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            aria-label="Cancel reply"
+                                            onClick={() => setReplyTo(null)}
+                                            className="h-6 w-6 rounded-full shrink-0"
+                                        >
+                                            <X className="w-3.5 h-3.5" />
                                         </Button>
                                     </motion.div>
                                 )}
-                                <Input
+                                <textarea
                                     ref={inputRef}
-                                    type="text"
+                                    rows={1}
                                     name="message"
                                     id="message-input"
                                     placeholder="Type a message"
                                     value={text}
                                     onChange={onInputChange}
+                                    onKeyDown={handleKeyDown}
                                     autoComplete="off"
-                                    className="bg-transparent border-transparent focus:border-transparent focus:ring-0 focus:bg-transparent h-9 md:h-10 shadow-none rounded-xl px-2 md:px-3 py-1.5 text-[14px] md:text-[15px] placeholder:text-text-2/60 transition-all duration-200"
+                                    className="w-full resize-none bg-transparent border-transparent focus:border-transparent focus:outline-none max-h-32 overflow-y-auto px-2 md:px-3 py-2 text-[14px] md:text-[15px] leading-snug text-text-1 placeholder:text-text-2/60"
                                 />
                             </form>
 
                             <div className="flex items-center mb-0.5 shrink-0">
                                 {text.trim() === "" ? (
-                                    <Button variant="ghost" size="icon" aria-label="Voice message" className="rounded-xl text-text-2 hover:text-primary transition-colors min-w-[36px] min-h-[36px] w-9 h-9 md:w-10 md:h-10 flex items-center justify-center">
-                                        <FaMicrophone className="text-base md:text-lg" />
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label="Voice message"
+                                        onClick={startRecording}
+                                        className="rounded-xl text-text-2 hover:text-primary transition-colors min-w-[36px] min-h-[36px] w-9 h-9 md:w-10 md:h-10 flex items-center justify-center"
+                                    >
+                                        <Mic className="w-[18px] h-[18px]" />
                                     </Button>
                                 ) : (
                                     <Button
+                                        type="button"
                                         onClick={onSubmit}
                                         disabled={isSending}
                                         aria-label="Send message"
                                         className="rounded-2xl min-w-[38px] min-h-[38px] w-9 h-9 md:w-10 md:h-10 p-0 gossip-brand-gradient text-white shadow-liquid hover:brightness-110 active:scale-95 transition-all flex items-center justify-center disabled:opacity-50"
                                     >
-                                        <FaPaperPlane className={`text-sm md:text-base ${isSending ? 'animate-pulse' : ''}`} />
+                                        <Send className={`w-4 h-4 ${isSending ? "animate-pulse" : ""}`} />
                                     </Button>
                                 )}
                             </div>

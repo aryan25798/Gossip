@@ -48,7 +48,60 @@ const ProgressCircle = ({ value, status, onCancel }) => (
 const loadedImageUrls = new Set();
 const imageDimensionsCache = new Map();
 
-const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload }) => {
+const URL_REGEX = /(https?:\/\/[^\s<]+)/gi;
+
+function renderTextWithLinksAndHighlight(text, searchQuery, isOwn) {
+    if (!text) return null;
+    const parts = text.split(URL_REGEX);
+    const q = searchQuery ? searchQuery.trim().toLowerCase() : '';
+
+    const highlight = (str, keyPrefix) => {
+        if (!q || !str.toLowerCase().includes(q)) return str;
+        const idx = str.toLowerCase().indexOf(q);
+        const nodes = [];
+        let cursor = 0;
+        let matchIdx = idx;
+        let n = 0;
+        while (matchIdx !== -1) {
+            if (matchIdx > cursor) nodes.push(str.slice(cursor, matchIdx));
+            nodes.push(
+                <mark
+                    key={`${keyPrefix}-h-${n++}`}
+                    className="bg-amber-300/80 text-slate-950 rounded px-0.5"
+                >
+                    {str.slice(matchIdx, matchIdx + q.length)}
+                </mark>
+            );
+            cursor = matchIdx + q.length;
+            matchIdx = str.toLowerCase().indexOf(q, cursor);
+        }
+        if (cursor < str.length) nodes.push(str.slice(cursor));
+        return nodes;
+    };
+
+    return parts.map((part, idx) => {
+        if (/^https?:\/\//i.test(part)) {
+            return (
+                <a
+                    key={`lnk-${idx}`}
+                    href={part}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className={cn(
+                        'underline break-all hover:opacity-80',
+                        isOwn ? 'text-white' : 'text-primary'
+                    )}
+                >
+                    {highlight(part, `u-${idx}`)}
+                </a>
+            );
+        }
+        return <React.Fragment key={`txt-${idx}`}>{highlight(part, `t-${idx}`)}</React.Fragment>;
+    });
+}
+
+const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload, searchQuery }) => {
     // Consolidated URL getter
     const mediaUrl = message.imageUrl || message.fileUrl || message.videoUrl || message.audioUrl || message.url || message.mediaUrl;
     const cachedSyncUrl = React.useMemo(() => {
@@ -259,7 +312,7 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload })
                     _isOwn ? "text-white" : "text-text-1",
                     hasMedia ? "mt-1" : ""
                 )}>
-                    {message.text}
+                    {renderTextWithLinksAndHighlight(message.text, searchQuery, _isOwn)}
                 </p>
             )}
         </div>

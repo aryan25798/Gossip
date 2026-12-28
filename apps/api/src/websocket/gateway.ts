@@ -63,6 +63,7 @@ export interface WsGatewayDeps {
 export class WebSocketGateway {
     private readonly userSockets = new Map<string, Set<SocketLike>>();
     private readonly deps: WsGatewayDeps;
+    private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
     constructor(deps: WsGatewayDeps) {
         this.deps = deps;
@@ -70,6 +71,41 @@ export class WebSocketGateway {
 
     async register(app: FastifyInstance): Promise<void> {
         await app.register(websocket);
+
+        // Server-side heartbeat keeps connections healthy & clears dead sockets
+        this.heartbeatTimer = setInterval(() => {
+            for (const [uid, sockets] of this.userSockets.entries()) {
+                for (const ws of sockets) {
+                    if (ws.readyState !== 1) {
+                        sockets.delete(ws);
+                        continue;
+                    }
+                    try {
+                        ws.send(JSON.stringify({ type: 'HEARTBEAT', serverTime: Date.now() }));
+                    } catch {
+                        sockets.delete(ws);
+                        try { ws.close(4000, 'Heartbeat failed'); } catch { /* ignore */ }
+                    }
+                }
+                if (sockets.size === 0) {
+                    this.userSockets.delete(uid);
+                    this.deps.usersRepo.markOnlineState(uid, false).catch(() => {});
+                }
+            }
+        }, 30_000);
+
+        app.addHook('onClose', async () => {
+            if (this.heartbeatTimer) {
+                clearInterval(this.heartbeatTimer);
+                this.heartbeatTimer = null;
+            }
+            for (const sockets of this.userSockets.values()) {
+                for (const ws of sockets) {
+                    try { ws.close(1001, 'Server shutting down'); } catch { /* ignore */ }
+                }
+            }
+            this.userSockets.clear();
+        });
 
         app.get('/ws', { websocket: true }, async (socket, req) => {
             const ws = socket as unknown as SocketLike;
@@ -140,6 +176,17 @@ export class WebSocketGateway {
             } catch (err) {
                 const message = err instanceof Error ? err.message : 'Invalid WebSocket message frame';
                 socket.send(JSON.stringify({ type: 'ERROR', code: 'BAD_FRAME', message }));
+            }
+        });
+
+        socket.on('error', () => {
+            const set = this.userSockets.get(userId);
+            if (set) {
+                set.delete(socket);
+                if (set.size === 0) {
+                    this.userSockets.delete(userId);
+                    this.deps.usersRepo.markOnlineState(userId, false).catch(() => {});
+                }
             }
         });
 
@@ -229,6 +276,11 @@ export class WebSocketGateway {
                 return;
             }
             case 'WEBRTC_SIGNAL': {
+                const blocked = await this.deps.chatsRepo.isBlockedPair(userId, frame.targetUserId);
+                if (blocked) {
+                    socket.send(JSON.stringify({ type: 'ERROR', code: 'USER_BLOCKED', message: 'Cannot signal a blocked user' }));
+                    return;
+                }
                 this.sendToUser(frame.targetUserId, {
                     type: 'WEBRTC_SIGNAL',
                     fromUserId: userId,
@@ -247,8 +299,12 @@ export class WebSocketGateway {
         let delivered = 0;
         for (const ws of sockets) {
             if (ws.readyState === 1) {
-                ws.send(serialized);
-                delivered += 1;
+                try {
+                    ws.send(serialized);
+                    delivered += 1;
+                } catch {
+                    sockets.delete(ws);
+                }
             }
         }
         return delivered;

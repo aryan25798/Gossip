@@ -54,14 +54,15 @@ const ChatPage = () => {
                         .maybeSingle();
 
                     if (conv && !convErr) {
-                        // Fetch participants
+                        // Fetch participants (include pin/mute/archive/unread metadata)
                         const { data: parts } = await supabase
                             .from('conversation_participants')
-                            .select('user_id, role, users(*)')
+                            .select('user_id, role, is_pinned, is_muted, is_archived, unread_count, users(*)')
                             .eq('conversation_id', conv.id);
 
+                        const selfPartRow = parts?.find(p => p.user_id === currentUserId);
                         let otherParticipant = parts?.find(p => p.user_id !== currentUserId)?.users;
-                        const selfParticipant = parts?.find(p => p.user_id === currentUserId)?.users;
+                        const selfParticipant = selfPartRow?.users;
                         const isSelf = conv.type === 'direct' && (!otherParticipant || parts?.every(p => p.user_id === currentUserId));
 
                         // Hardening: If direct chat and joined users is null, fetch directly from users table
@@ -104,6 +105,10 @@ const ChatPage = () => {
                             photoURL: resolvedPhoto,
                             chatRole,
                             currentUserRole: chatRole[currentUserId] || 'member',
+                            isPinned: Boolean(selfPartRow?.is_pinned),
+                            isMuted: Boolean(selfPartRow?.is_muted),
+                            isArchived: Boolean(selfPartRow?.is_archived),
+                            unreadCount: Number(selfPartRow?.unread_count || 0),
                             participants: parts?.map(p => p.user_id) || [],
                             participantDetails: parts?.map(p => p.users).filter(Boolean) || [],
                             participantInfo,

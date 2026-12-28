@@ -28,13 +28,19 @@ export function createChatService(chatsRepo: ChatsRepository, pushService?: Push
     }
 
     return {
-        async listUserChats(userId: string) {
-            return chatsRepo.listUserChats(userId);
+        async listUserChats(userId: string, options: { includeArchived?: boolean } = {}) {
+            return chatsRepo.listUserChats(userId, options);
         },
 
         async openDirectChat(userId: string, targetUserId: string) {
             if (!targetUserId) {
                 throw new BadRequestError('Target user ID is required');
+            }
+            if (userId !== targetUserId) {
+                const blocked = await chatsRepo.isBlockedPair(userId, targetUserId);
+                if (blocked) {
+                    throw new ForbiddenError('Cannot start a conversation with a blocked user', 'USER_BLOCKED');
+                }
             }
             return chatsRepo.findOrCreateDirectChat(userId, targetUserId);
         },
@@ -74,6 +80,17 @@ export function createChatService(chatsRepo: ChatsRepository, pushService?: Push
             }
 
             const participantIds = await chatsRepo.getConversationParticipantIds(input.conversationId);
+            const conv = await chatsRepo.findConversationById(input.conversationId);
+            if (conv?.type === 'direct') {
+                const otherId = participantIds.find((uid) => uid !== input.userId);
+                if (otherId) {
+                    const blocked = await chatsRepo.isBlockedPair(input.userId, otherId);
+                    if (blocked) {
+                        throw new ForbiddenError('Cannot send messages to a blocked user', 'USER_BLOCKED');
+                    }
+                }
+            }
+
             const { message, deduplicated } = await chatsRepo.createMessage({
                 conversationId: input.conversationId,
                 senderId: input.userId,
@@ -89,7 +106,7 @@ export function createChatService(chatsRepo: ChatsRepository, pushService?: Push
             });
 
             if (!deduplicated && pushService) {
-                const recipients = participantIds.filter((uid) => uid !== input.userId);
+                const recipients = await chatsRepo.getUnmutedRecipientIds(input.conversationId, input.userId);
                 if (recipients.length > 0) {
                     const senderLabel = message.senderName || 'New message';
                     const preview =
@@ -309,6 +326,63 @@ export function createChatService(chatsRepo: ChatsRepository, pushService?: Push
             await assertMember(conversationId, userId);
             await chatsRepo.removeGroupParticipant(conversationId, userId);
             return { conversationId, left: true };
+        },
+
+        async searchMessages(conversationId: string, userId: string, query: string, limit = 30) {
+            await assertMember(conversationId, userId);
+            const messages = await chatsRepo.searchMessages(conversationId, userId, query, limit);
+            return { messages };
+        },
+
+        async searchGlobalMessages(userId: string, query: string, limit = 25) {
+            const messages = await chatsRepo.searchGlobalMessages(userId, query, limit);
+            return { messages };
+        },
+
+        async pinMessage(conversationId: string, messageId: string, userId: string, pinned: boolean) {
+            await assertMember(conversationId, userId);
+            return chatsRepo.setMessagePinned(conversationId, messageId, userId, pinned);
+        },
+
+        async listPinnedMessages(conversationId: string, userId: string) {
+            await assertMember(conversationId, userId);
+            const messages = await chatsRepo.listPinnedMessages(conversationId, userId);
+            return { messages };
+        },
+
+        async starMessage(conversationId: string, messageId: string, userId: string) {
+            await assertMember(conversationId, userId);
+            return chatsRepo.starMessage(userId, conversationId, messageId);
+        },
+
+        async unstarMessage(conversationId: string, messageId: string, userId: string) {
+            await assertMember(conversationId, userId);
+            return chatsRepo.unstarMessage(userId, messageId);
+        },
+
+        async listStarredMessages(userId: string, conversationId?: string) {
+            if (conversationId) await assertMember(conversationId, userId);
+            const messages = await chatsRepo.listStarredMessages(userId, conversationId);
+            return { messages };
+        },
+
+        async reportMessage(
+            conversationId: string,
+            userId: string,
+            input: { reportedUserId: string; messageId?: string | null; reason: string; category?: string }
+        ) {
+            await assertMember(conversationId, userId);
+            if (!input.reason?.trim()) {
+                throw new BadRequestError('Report reason is required', 'EMPTY_REASON');
+            }
+            return chatsRepo.createMessageReport({
+                reporterId: userId,
+                reportedUserId: input.reportedUserId,
+                conversationId,
+                messageId: input.messageId,
+                reason: input.reason,
+                category: input.category,
+            });
         },
     };
 }

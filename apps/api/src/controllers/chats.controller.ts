@@ -86,10 +86,31 @@ const UpdateMemberRoleSchema = z.object({
     role: z.enum(['admin', 'member']),
 });
 
+const SearchQuerySchema = z.object({
+    q: z.string().trim().min(1).max(200),
+    limit: z.coerce.number().int().min(1).max(50).optional().default(30),
+});
+
+const PinMessageSchema = z.object({
+    pinned: z.boolean(),
+});
+
+const ReportMessageSchema = z.object({
+    reportedUserId: z.string().uuid(),
+    messageId: z.string().uuid().nullable().optional(),
+    reason: z.string().trim().min(2).max(1000),
+    category: z.string().max(40).optional().default('inappropriate'),
+});
+
+const ListChatsQuerySchema = z.object({
+    archived: z.coerce.boolean().optional().default(false),
+});
+
 export function createChatsController(chatService: ChatService) {
     return {
         async listChats(request: FastifyRequest, reply: FastifyReply) {
-            const conversations = await chatService.listUserChats(request.user!.id);
+            const { archived } = ListChatsQuerySchema.parse(request.query || {});
+            const conversations = await chatService.listUserChats(request.user!.id, { includeArchived: archived });
             return sendSuccess(reply, { conversations });
         },
 
@@ -214,6 +235,58 @@ export function createChatsController(chatService: ChatService) {
             const { chatId } = ChatParamsSchema.parse(request.params);
             const res = await chatService.leaveGroup(chatId, request.user!.id);
             return sendSuccess(reply, res);
+        },
+
+        async searchConversationMessages(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const { q, limit } = SearchQuerySchema.parse(request.query);
+            const res = await chatService.searchMessages(chatId, request.user!.id, q, limit);
+            return sendSuccess(reply, res);
+        },
+
+        async searchGlobalMessages(request: FastifyRequest, reply: FastifyReply) {
+            const { q, limit } = SearchQuerySchema.parse(request.query);
+            const res = await chatService.searchGlobalMessages(request.user!.id, q, limit);
+            return sendSuccess(reply, res);
+        },
+
+        async pinMessage(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, messageId } = MessageParamsSchema.parse(request.params);
+            const { pinned } = PinMessageSchema.parse(request.body);
+            const res = await chatService.pinMessage(chatId, messageId, request.user!.id, pinned);
+            return sendSuccess(reply, res);
+        },
+
+        async listPinnedMessages(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const res = await chatService.listPinnedMessages(chatId, request.user!.id);
+            return sendSuccess(reply, res);
+        },
+
+        async starMessage(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, messageId } = MessageParamsSchema.parse(request.params);
+            const res = await chatService.starMessage(chatId, messageId, request.user!.id);
+            return sendSuccess(reply, res);
+        },
+
+        async unstarMessage(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, messageId } = MessageParamsSchema.parse(request.params);
+            const res = await chatService.unstarMessage(chatId, messageId, request.user!.id);
+            return sendSuccess(reply, res);
+        },
+
+        async listStarredMessages(request: FastifyRequest, reply: FastifyReply) {
+            const params = request.params as { chatId?: string } | undefined;
+            const chatId = params?.chatId ? ChatParamsSchema.parse(params).chatId : undefined;
+            const res = await chatService.listStarredMessages(request.user!.id, chatId);
+            return sendSuccess(reply, res);
+        },
+
+        async reportMessage(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const body = ReportMessageSchema.parse(request.body);
+            const res = await chatService.reportMessage(chatId, request.user!.id, body);
+            return sendSuccess(reply, res, 201);
         },
     };
 }

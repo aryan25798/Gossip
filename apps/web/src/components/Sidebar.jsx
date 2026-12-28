@@ -4,19 +4,24 @@ import ChatList from "./ChatList";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { GossipLogo } from "./ui/LiquidIcon";
-import { Sparkles, Sun, Moon, MoreVertical, Search, MessageSquarePlus, Disc, Users, Settings, LogOut } from "lucide-react";
+import { Sparkles, Sun, Moon, MoreVertical, Search, MessageSquarePlus, Disc, Users, Settings, LogOut, Bell, Archive, X } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
+import { useNotification } from "../contexts/NotificationContext";
+import { NotificationDrawer } from "./NotificationDrawer";
 import CreateGroupModal from "./CreateGroupModal";
 import AiAssistantModal from "./AiAssistantModal";
 import { cn } from "../lib/utils";
 
 const Sidebar = React.memo(() => {
     const { currentUser, logout } = useAuth();
-    const { theme, toggleTheme } = useTheme();
+    const { resolvedTheme, toggleTheme } = useTheme();
+    const { unreadCount } = useNotification();
     const [showMenu, setShowMenu] = useState(false);
     const [showGroupModal, setShowGroupModal] = useState(false);
     const [showAiModal, setShowAiModal] = useState(false);
+    const [showNotifications, setShowNotifications] = useState(false);
+    const [showArchived, setShowArchived] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
 
     const handleLogout = async () => {
@@ -83,6 +88,21 @@ const Sidebar = React.memo(() => {
                     <Button
                         variant="ghost"
                         size="icon"
+                        className="rounded-xl relative"
+                        title="Notifications"
+                        aria-label="Notifications"
+                        onClick={() => setShowNotifications(true)}
+                    >
+                        <Bell className="w-[18px] h-[18px]" />
+                        {unreadCount > 0 && (
+                            <span className="absolute top-1 right-1 flex h-3.5 min-w-[14px] px-0.5 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white">
+                                {unreadCount > 99 ? "99+" : unreadCount}
+                            </span>
+                        )}
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="icon"
                         className="rounded-xl text-primary"
                         title="Ask Gossip AI"
                         aria-label="Ask Gossip AI"
@@ -98,7 +118,7 @@ const Sidebar = React.memo(() => {
                         aria-label="Toggle Theme"
                         onClick={toggleTheme}
                     >
-                        {theme === "dark" ? <Sun className="w-[18px] h-[18px] text-amber-400" /> : <Moon className="w-[18px] h-[18px]" />}
+                        {resolvedTheme === "dark" ? <Sun className="w-[18px] h-[18px] text-amber-400" /> : <Moon className="w-[18px] h-[18px]" />}
                     </Button>
                     <Link to="/contacts">
                         <Button variant="ghost" size="icon" className="rounded-xl" title="New Chat" aria-label="New Chat">
@@ -154,7 +174,7 @@ const Sidebar = React.memo(() => {
             )}
 
             {/* Search Bar */}
-            <div className="px-4 py-3 border-b border-border/40 dark:border-white/5 z-10">
+            <div className="px-4 py-3 border-b border-border/40 dark:border-white/5 z-10 space-y-2">
                 <div className="relative group">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-2 group-focus-within:text-primary z-10 transition-colors">
                         <Search className="h-4 w-4" />
@@ -162,20 +182,54 @@ const Sidebar = React.memo(() => {
                     <Input
                         name="search-chats"
                         id="search-chats"
-                        placeholder="Search chats or people..."
-                        className="pl-10 h-10 bg-surface-elevated/75 border-border/60 focus:border-primary/40 text-[14px]"
+                        placeholder="Search chats, messages, or people..."
+                        className="pl-10 pr-9 h-10 bg-surface-elevated/75 border-border/60 focus:border-primary/40 text-[14px]"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
+                    {searchTerm && (
+                        <button
+                            type="button"
+                            aria-label="Clear search"
+                            onClick={() => setSearchTerm("")}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-text-2 hover:text-text-1 hover:bg-surface"
+                        >
+                            <X className="w-3.5 h-3.5" />
+                        </button>
+                    )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                    <button
+                        type="button"
+                        onClick={() => setShowArchived(false)}
+                        className={cn(
+                            "px-3 py-1 rounded-full text-[11px] font-semibold transition-colors",
+                            !showArchived ? "bg-primary/15 text-primary" : "text-text-2 hover:bg-surface-elevated"
+                        )}
+                    >
+                        All Chats
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setShowArchived(true)}
+                        className={cn(
+                            "inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold transition-colors",
+                            showArchived ? "bg-primary/15 text-primary" : "text-text-2 hover:bg-surface-elevated"
+                        )}
+                    >
+                        <Archive className="w-3 h-3" />
+                        Archived
+                    </button>
                 </div>
             </div>
 
             {/* Chat List */}
             <div className="flex-1 min-h-0 h-full">
-                <ChatList searchTerm={searchTerm} />
+                <ChatList searchTerm={searchTerm} showArchived={showArchived} />
             </div>
 
-            {/* Modals */}
+            {/* Modals & Drawers */}
+            <NotificationDrawer open={showNotifications} onClose={() => setShowNotifications(false)} />
             {showGroupModal && (
                 <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-in fade-in duration-200">
                     <div className="w-full max-w-md animate-in slide-in-from-bottom-4 duration-300">

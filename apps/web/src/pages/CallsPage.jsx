@@ -6,7 +6,7 @@ import { LiquidIcon } from "../components/ui/LiquidIcon";
 
 const CallsPage = () => {
     return (
-        <div className="flex flex-col h-full bg-surface/50 relative max-w-full overflow-hidden pb-20 md:pb-0">
+        <div className="flex flex-col h-full bg-surface/50 relative max-w-full overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between px-4 md:px-6 py-3.5 glass border-b border-border/40 shrink-0 z-20">
                 <div className="flex items-center gap-3">

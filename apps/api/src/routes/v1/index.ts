@@ -11,6 +11,7 @@ import type { PushService } from '../../services/push.service.js';
 import type { NotificationsRepository } from '../../repositories/notifications.repo.js';
 import type { StatusesRepository } from '../../repositories/statuses.repo.js';
 import type { UsersRepository } from '../../repositories/users.repo.js';
+import type { ChatsRepository } from '../../repositories/chats.repo.js';
 
 import { healthRoutes } from './health.routes.js';
 import { aiRoutes } from './ai.routes.js';
@@ -38,6 +39,7 @@ export interface V1RouterDependencies {
     notificationsRepo: NotificationsRepository;
     statusesRepo: StatusesRepository;
     usersRepo: UsersRepository;
+    chatsRepo?: ChatsRepository;
 }
 
 export async function registerV1Routes(app: FastifyInstance, deps: V1RouterDependencies) {
@@ -50,6 +52,7 @@ export async function registerV1Routes(app: FastifyInstance, deps: V1RouterDepen
     await app.register(aiRoutes, {
         prefix: '/ai',
         aiService: deps.aiService,
+        chatsRepo: deps.chatsRepo,
         authenticate: deps.authenticate,
         appConfig: deps.appConfig,
     });

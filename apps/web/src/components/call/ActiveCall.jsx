@@ -48,6 +48,11 @@ export default function ActiveCall({
     callNotice,
     canSwitchCamera = true,
     isSwitchingCamera = false,
+    availableDevices,
+    selectedDevices,
+    onSelectAudioInput,
+    onSelectVideoInput,
+    onSelectAudioOutput,
 }) {
     const { currentUser } = useAuth();
     const [duration, setDuration] = useState(0);
@@ -148,7 +153,13 @@ export default function ActiveCall({
                                     <h2 className="user-name-v9">{otherUser.displayName}</h2>
                                     {networkQuality && <NetworkSignal quality={networkQuality} />}
                                 </div>
-                                <span className="call-status-label-v9">Connected</span>
+                                <span className="call-status-label-v9">
+                                    {connectionState === 'reconnecting' || connectionState === 'disconnected'
+                                        ? 'Reconnecting...'
+                                        : connectionState === 'failed'
+                                            ? 'Connection Lost'
+                                            : 'Connected'}
+                                </span>
                                 {networkQuality === 'poor' && (
                                     <span className="poor-connection-v9">Poor Connection</span>
                                 )}
@@ -248,6 +259,52 @@ export default function ActiveCall({
                                                 {videoQuality === preset.id && <span>✓</span>}
                                             </button>
                                         ))}
+                                        {(availableDevices?.audioInputs?.length > 1 || availableDevices?.audioOutputs?.length > 1 || availableDevices?.videoInputs?.length > 1) && (
+                                            <div className="mt-1.5 pt-1.5 border-t border-white/10 space-y-1.5 px-1.5 pb-1">
+                                                {availableDevices?.audioInputs?.length > 1 && (
+                                                    <label className="block">
+                                                        <span className="text-[10px] text-white/50 uppercase tracking-wider">Mic</span>
+                                                        <select
+                                                            value={selectedDevices?.audioInputId || ''}
+                                                            onChange={(e) => onSelectAudioInput?.(e.target.value)}
+                                                            className="w-full mt-0.5 bg-black/40 text-white text-[11px] rounded px-1.5 py-1 border border-white/10"
+                                                        >
+                                                            {availableDevices.audioInputs.map((d, i) => (
+                                                                <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Mic ${i + 1}`}</option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
+                                                )}
+                                                {availableDevices?.audioOutputs?.length > 1 && (
+                                                    <label className="block">
+                                                        <span className="text-[10px] text-white/50 uppercase tracking-wider">Speaker</span>
+                                                        <select
+                                                            value={selectedDevices?.audioOutputId || ''}
+                                                            onChange={(e) => onSelectAudioOutput?.(e.target.value)}
+                                                            className="w-full mt-0.5 bg-black/40 text-white text-[11px] rounded px-1.5 py-1 border border-white/10"
+                                                        >
+                                                            {availableDevices.audioOutputs.map((d, i) => (
+                                                                <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Speaker ${i + 1}`}</option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
+                                                )}
+                                                {availableDevices?.videoInputs?.length > 1 && (
+                                                    <label className="block">
+                                                        <span className="text-[10px] text-white/50 uppercase tracking-wider">Camera</span>
+                                                        <select
+                                                            value={selectedDevices?.videoInputId || ''}
+                                                            onChange={(e) => onSelectVideoInput?.(e.target.value)}
+                                                            className="w-full mt-0.5 bg-black/40 text-white text-[11px] rounded px-1.5 py-1 border border-white/10"
+                                                        >
+                                                            {availableDevices.videoInputs.map((d, i) => (
+                                                                <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Camera ${i + 1}`}</option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 )}
                             </div>

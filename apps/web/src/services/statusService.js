@@ -4,10 +4,12 @@ import { uploadManager } from './uploadManager';
 import { chatService } from './chatService';
 import { v4 as uuidv4 } from 'uuid';
 
-export const postStatus = async (user, type, content, caption = '', background = '') => {
+export const postStatus = async (user, type, content, caption = '', background = '', options = {}) => {
     try {
         const userId = user.uid || user.id;
         let contentUrl = content;
+        const font = options?.font || null;
+        const privacy = options?.privacy || 'friends';
 
         if (type !== 'text' && content instanceof File) {
             uploadManager.validateFile(content);
@@ -38,6 +40,8 @@ export const postStatus = async (user, type, content, caption = '', background =
                     content: contentUrl,
                     caption: caption || '',
                     background: type === 'text' ? (background || '#075e54') : null,
+                    font,
+                    privacy,
                 },
             });
             return res?.status || true;
@@ -65,6 +69,20 @@ export const postStatus = async (user, type, content, caption = '', background =
         return inserted;
     } catch (err) {
         console.error('[statusService] postStatus error:', err);
+        throw err;
+    }
+};
+
+export const reactToStatus = async (statusId, emoji) => {
+    if (!statusId || !emoji || !isApiConfigured) return null;
+    try {
+        const res = await apiRequest(`/statuses/${statusId}/reactions`, {
+            method: 'POST',
+            body: { emoji },
+        });
+        return res?.reactions || null;
+    } catch (err) {
+        console.warn('[statusService] reactToStatus warning:', err);
         throw err;
     }
 };
@@ -114,6 +132,9 @@ export const fetchStatusFeed = async (currentUser) => {
             url: r.content || r.content_url,
             caption: r.caption || '',
             background: r.background || '#111827',
+            font: r.font || null,
+            privacy: r.privacy || 'friends',
+            reactions: Array.isArray(r.reactions) ? r.reactions : [],
             timestamp: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
             viewedBy: Array.isArray(r.viewed_by) ? r.viewed_by : [],
         };

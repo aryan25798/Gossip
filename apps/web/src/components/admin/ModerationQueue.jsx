@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../supabase';
@@ -144,9 +145,10 @@ export const ModerationQueue = () => {
                         moderator_notes: `Resolved by ${currentUser.email} with action: ${actionType}`
                     }, currentUser);
 
+                    toast.success('Report resolved');
                     fetchReports();
                 } catch (err) {
-                    alert('Resolution failed: ' + err.message);
+                    toast.error('Resolution failed: ' + err.message);
                 }
             }
         });
@@ -158,9 +160,10 @@ export const ModerationQueue = () => {
                 status: 'rejected',
                 moderator_notes: `Dismissed by ${currentUser.email}`
             }, currentUser);
+            toast.success('Report dismissed');
             fetchReports();
         } catch (err) {
-            alert('Dismiss failed: ' + err.message);
+            toast.error('Dismiss failed: ' + err.message);
         }
     };
 
@@ -168,9 +171,10 @@ export const ModerationQueue = () => {
     const handleClearFlag = async (msgId) => {
         try {
             await adminService.clearMessageFlag(msgId, currentUser);
+            toast.success('Message flag cleared');
             fetchFlagged();
         } catch (err) {
-            alert('Clear failed: ' + err.message);
+            toast.error('Clear failed: ' + err.message);
         }
     };
 
@@ -185,9 +189,10 @@ export const ModerationQueue = () => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
                     await adminService.hardDeleteMessage(msgId, currentUser);
+                    toast.success('Message deleted');
                     fetchFlagged();
                 } catch (err) {
-                    alert('Deletion failed: ' + err.message);
+                    toast.error('Deletion failed: ' + err.message);
                 }
             }
         });
@@ -206,10 +211,10 @@ export const ModerationQueue = () => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
                     await adminService.eraseUser(user.id, currentUser);
-                    alert(`Account ${user.email} successfully purged.`);
+                    toast.success(`Account ${user.email} successfully purged.`);
                     fetchDeletions();
                 } catch (err) {
-                    alert('Erasure failed: ' + err.message);
+                    toast.error('Erasure failed: ' + err.message);
                 }
             }
         });
@@ -217,12 +222,12 @@ export const ModerationQueue = () => {
 
     const handleRejectDeletion = async (user) => {
         try {
-            await adminService.banUser(user.id, false, currentUser);
-            // Reset deletion_requested flag in database
+            // Reset deletion_requested flag without mutating ban status
             await supabase.from('users').update({ deletion_requested: false }).eq('id', user.id);
+            toast.success('Deletion request dismissed');
             fetchDeletions();
         } catch (err) {
-            alert('Reject failed: ' + err.message);
+            toast.error('Reject failed: ' + err.message);
         }
     };
 

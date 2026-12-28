@@ -13,8 +13,15 @@ export async function chatRoutes(
     app.addHook('preHandler', opts.authenticate);
 
     app.get('/', ctrl.listChats);
+    app.get('/search', ctrl.searchGlobalMessages);
+    app.get('/starred', ctrl.listStarredMessages);
     app.post('/direct', ctrl.openDirect);
     app.post('/group', ctrl.createGroup);
+
+    app.get('/:chatId/search', ctrl.searchConversationMessages);
+    app.get('/:chatId/pinned', ctrl.listPinnedMessages);
+    app.get('/:chatId/starred', ctrl.listStarredMessages);
+    app.post('/:chatId/reports', ctrl.reportMessage);
 
     app.get('/:chatId/messages', ctrl.listMessages);
     app.post('/:chatId/messages', ctrl.sendMessage);
@@ -22,6 +29,9 @@ export async function chatRoutes(
     app.patch('/:chatId/messages/:messageId', ctrl.editMessage);
     app.delete('/:chatId/messages/:messageId', ctrl.deleteMessage);
     app.post('/:chatId/messages/:messageId/reactions', ctrl.toggleReaction);
+    app.patch('/:chatId/messages/:messageId/pin', ctrl.pinMessage);
+    app.post('/:chatId/messages/:messageId/star', ctrl.starMessage);
+    app.delete('/:chatId/messages/:messageId/star', ctrl.unstarMessage);
 
     app.post('/:chatId/delivered', ctrl.markDelivered);
     app.post('/:chatId/read', ctrl.markRead);

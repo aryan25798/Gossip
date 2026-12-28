@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
 import { useAuth } from './contexts/AuthContext';
 
 import { FriendProvider } from './contexts/FriendContext';
@@ -126,6 +127,14 @@ const App = () => {
   return (
     <ErrorBoundary>
       <PermissionErrorBoundary>
+        <Toaster
+          position="top-center"
+          containerStyle={{ zIndex: 10000 }}
+          toastOptions={{
+            duration: 3200,
+            className: 'text-sm font-medium rounded-2xl shadow-lg',
+          }}
+        />
 
         <NotificationProvider>
           <LocationTracker />

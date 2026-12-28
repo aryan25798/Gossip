@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import toast from 'react-hot-toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import AdminOverview from '../components/admin/AdminOverview';
@@ -21,6 +22,7 @@ export const AdminDashboard = () => {
     const [searchParams, setSearchParams] = useSearchParams();
     const activeTab = searchParams.get('tab') || 'overview';
     const [selectedUserDossier, setSelectedUserDossier] = useState(null);
+    const [registryRefreshKey, setRegistryRefreshKey] = useState(0);
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -54,7 +56,7 @@ export const AdminDashboard = () => {
             await logout();
             navigate('/login');
         } catch {
-            alert('Failed to log out');
+            toast.error('Failed to log out');
         }
     };
 
@@ -94,7 +96,7 @@ export const AdminDashboard = () => {
                     <div className="flex items-center gap-3 overflow-hidden min-w-0">
                         <GossipLogo size={36} className="shrink-0" />
                         {/* Title: In desktop collapsed mode, hide text completely; always show in mobile drawer */}
-                        <div className={`min-w-0 ${isSidebarCollapsed ? 'hidden lg:hidden' : 'block'}`}>
+                        <div className={`min-w-0 ${isSidebarCollapsed ? 'lg:hidden' : 'block'}`}>
                             <h1 className="font-bold text-sm tracking-tight text-text-1 leading-none truncate">
                                 Gossip
                             </h1>
@@ -115,7 +117,7 @@ export const AdminDashboard = () => {
 
                 {/* Navigation Items */}
                 <nav className="flex-1 p-2.5 space-y-1 overflow-y-auto custom-scrollbar overflow-x-hidden">
-                    <div className={`px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate ${isSidebarCollapsed ? 'hidden lg:hidden' : 'block'}`}>
+                    <div className={`px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate ${isSidebarCollapsed ? 'lg:hidden' : 'block'}`}>
                         System Management
                     </div>
 
@@ -152,7 +154,7 @@ export const AdminDashboard = () => {
                         className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors overflow-hidden ${
                             isSidebarCollapsed ? 'lg:justify-center lg:px-0' : ''
                         }`}
-                        title="Open NovaChat Messenger"
+                        title="Open Gossip Messenger"
                     >
                         <MessageCircle size={16} className="text-emerald-500 shrink-0" />
                         <span className={`truncate ${isSidebarCollapsed ? 'lg:hidden' : 'inline'}`}>Open User Chat</span>
@@ -216,7 +218,7 @@ export const AdminDashboard = () => {
                         <button
                             onClick={() => navigate('/')}
                             className="p-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors shrink-0 flex items-center gap-1.5"
-                            title="Return to NovaChat Messenger"
+                            title="Return to Gossip Messenger"
                         >
                             <MessageCircle size={15} className="text-emerald-500 shrink-0" />
                             <span className="hidden sm:inline">User App</span>
@@ -252,7 +254,7 @@ export const AdminDashboard = () => {
                 {/* Viewport Content */}
                 <main className="flex-1 overflow-hidden relative w-full">
                     {activeTab === 'overview' && <AdminOverview />}
-                    {activeTab === 'registry' && <UserRegistry onOpenDossier={setSelectedUserDossier} />}
+                    {activeTab === 'registry' && <UserRegistry key={registryRefreshKey} onOpenDossier={setSelectedUserDossier} />}
                     {activeTab === 'moderation' && <ModerationQueue />}
                     {activeTab === 'conversations' && <ConversationModeration />}
                     {activeTab === 'announcements' && <Announcements />}
@@ -266,6 +268,7 @@ export const AdminDashboard = () => {
                 <UserDossier
                     user={selectedUserDossier}
                     onClose={() => setSelectedUserDossier(null)}
+                    onRefreshList={() => setRegistryRefreshKey((k) => k + 1)}
                 />
             )}
         </div>

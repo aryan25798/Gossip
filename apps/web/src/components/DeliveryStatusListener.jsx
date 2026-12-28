@@ -49,8 +49,6 @@ export default function DeliveryStatusListener() {
             window.addEventListener('online', handleOnline);
         }
 
-        reconcileDelivered();
-
         channel = supabase
             .channel(`user_delivery_${userId}`)
             .on(

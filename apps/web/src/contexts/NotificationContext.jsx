@@ -62,6 +62,28 @@ export function NotificationProvider({ children }) {
     }, [userId]);
 
     useEffect(() => {
+        if (typeof navigator === 'undefined' || !navigator.permissions?.query) return;
+        let permStatus = null;
+        let active = true;
+        navigator.permissions
+            .query({ name: 'notifications' })
+            .then((ps) => {
+                if (!active) return;
+                permStatus = ps;
+                ps.onchange = () => {
+                    if (typeof Notification !== 'undefined') {
+                        setPermissionState(Notification.permission);
+                    }
+                };
+            })
+            .catch(() => {});
+        return () => {
+            active = false;
+            if (permStatus) permStatus.onchange = null;
+        };
+    }, []);
+
+    useEffect(() => {
         if (!userId) {
             setNotifications([]);
             setUnreadCount(0);
@@ -81,15 +103,21 @@ export function NotificationProvider({ children }) {
 
         const unsubscribe = notificationService.subscribeToNotifications(userId, (newNotif) => {
             if (!newNotif?.id) return;
+            let added = false;
             setNotifications((prev) => {
                 const dedupeKey = newNotif.data?.dedupeKey;
                 const duplicate = prev.some(
                     (item) => item.id === newNotif.id || (dedupeKey && item.data?.dedupeKey === dedupeKey)
                 );
                 if (duplicate) return prev;
-                setUnreadCount((u) => u + (newNotif.is_read ? 0 : 1));
-                setTotalCount((t) => t + 1);
+                added = true;
                 return [newNotif, ...prev];
+            });
+            queueMicrotask(() => {
+                if (added) {
+                    if (!newNotif.is_read) setUnreadCount((u) => u + 1);
+                    setTotalCount((t) => t + 1);
+                }
             });
 
             if (
@@ -134,12 +162,14 @@ export function NotificationProvider({ children }) {
         if (!userId || !id) return;
         try {
             await notificationService.markAsRead(id, userId);
+            let wasUnread = false;
             setNotifications((prev) => {
                 const target = prev.find((n) => n.id === id);
-                if (target && !target.is_read) {
-                    setUnreadCount((u) => Math.max(0, u - 1));
-                }
+                if (target && !target.is_read) wasUnread = true;
                 return prev.map((n) => (n.id === id ? { ...n, is_read: true } : n));
+            });
+            queueMicrotask(() => {
+                if (wasUnread) setUnreadCount((u) => Math.max(0, u - 1));
             });
         } catch (err) {
             console.error('[NotificationContext] markAsRead error:', err);

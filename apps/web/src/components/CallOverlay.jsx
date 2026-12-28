@@ -22,6 +22,13 @@ const CallOverlay = ({
     callNotice,
     canSwitchCamera = true,
     isSwitchingCamera = false,
+    isSpeakerOn = true,
+    onToggleSpeaker,
+    availableDevices,
+    selectedDevices,
+    onSelectAudioInput,
+    onSelectVideoInput,
+    onSelectAudioOutput,
 }) => {
     if (!callState) return null;
 
@@ -54,10 +61,13 @@ const CallOverlay = ({
                     callState={callState}
                     onEnd={onEnd}
                     onToggleMute={onToggleMute}
-                    onToggleSpeaker={() => {}}
+                    onToggleSpeaker={onToggleSpeaker}
                     isMuted={isMuted}
-                    isSpeakerOn={true}
-                    activeRemoteStream={callState.activeRemoteStream}
+                    isSpeakerOn={isSpeakerOn}
+                    availableDevices={availableDevices}
+                    selectedDevices={selectedDevices}
+                    onSelectAudioInput={onSelectAudioInput}
+                    onSelectAudioOutput={onSelectAudioOutput}
                 />
             );
         }
@@ -83,6 +93,13 @@ const CallOverlay = ({
                 callNotice={callNotice}
                 canSwitchCamera={canSwitchCamera}
                 isSwitchingCamera={isSwitchingCamera}
+                isSpeakerOn={isSpeakerOn}
+                onToggleSpeaker={onToggleSpeaker}
+                availableDevices={availableDevices}
+                selectedDevices={selectedDevices}
+                onSelectAudioInput={onSelectAudioInput}
+                onSelectVideoInput={onSelectVideoInput}
+                onSelectAudioOutput={onSelectAudioOutput}
             />
         );
     }
