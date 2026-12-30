@@ -120,7 +120,7 @@ export function createAdminRepository(supabase: SupabaseBackend) {
             try {
                 const res = await client
                     .from('calls')
-                    .select('id, call_type, status, termination_reason, duration_seconds, created_at')
+                    .select('id, type, status, end_reason, duration, created_at')
                     .gte('created_at', pastDate)
                     .order('created_at', { ascending: false })
                     .limit(1000);
@@ -157,12 +157,13 @@ export function createAdminRepository(supabase: SupabaseBackend) {
             const recentFailedCalls: Array<Record<string, unknown>> = [];
 
             for (const c of calls) {
-                const type = String(c.call_type || 'voice').toLowerCase();
+                const type = String(c.type ?? c.call_type ?? 'voice').toLowerCase();
                 if (type === 'video') videoCalls += 1;
                 else voiceCalls += 1;
 
                 const status = String(c.status || '').toUpperCase();
-                const reason = String(c.termination_reason || status || 'UNKNOWN').toUpperCase();
+                const endReason = c.end_reason ?? c.termination_reason ?? null;
+                const reason = String(endReason || status || 'UNKNOWN').toUpperCase();
                 terminationBreakdown[reason] = (terminationBreakdown[reason] || 0) + 1;
 
                 if (status === 'CONNECTED' || status === 'ENDED' || status === 'ANSWERED') {
@@ -177,7 +178,7 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                     failedCalls += 1;
                 }
 
-                const dur = Number(c.duration_seconds || 0);
+                const dur = Number(c.duration ?? c.duration_seconds ?? 0);
                 if (dur > 0) {
                     durationSum += dur;
                     durationCount += 1;
@@ -191,7 +192,7 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                         id: c.id,
                         callType: type,
                         status: status || 'UNKNOWN',
-                        terminationReason: c.termination_reason || null,
+                        terminationReason: endReason,
                         durationSeconds: dur,
                         createdAt: c.created_at,
                     });

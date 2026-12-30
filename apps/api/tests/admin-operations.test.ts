@@ -19,9 +19,9 @@ function createAdminMockSupabase() {
     ]);
 
     const calls: Array<Record<string, unknown>> = [
-        { id: 'c1', call_type: 'video', status: 'ENDED', termination_reason: 'NORMAL', duration_seconds: 120, created_at: new Date().toISOString() },
-        { id: 'c2', call_type: 'voice', status: 'MISSED', termination_reason: 'TIMEOUT', duration_seconds: 0, created_at: new Date().toISOString() },
-        { id: 'c3', call_type: 'video', status: 'FAILED', termination_reason: 'ICE_FAILED', duration_seconds: 0, created_at: new Date().toISOString() },
+        { id: 'c1', type: 'video', status: 'ENDED', end_reason: 'NORMAL', duration: 120, created_at: new Date().toISOString() },
+        { id: 'c2', type: 'voice', status: 'MISSED', end_reason: 'TIMEOUT', duration: 0, created_at: new Date().toISOString() },
+        { id: 'c3', type: 'video', status: 'FAILED', end_reason: 'ICE_FAILED', duration: 0, created_at: new Date().toISOString() },
     ];
 
     const conversations = new Map<string, Record<string, unknown>>([
@@ -181,9 +181,15 @@ describe('Admin operations hardening (RBAC, diagnostics, audited moderation, ann
             assert.equal(diagRes.statusCode, 200);
             const diag = diagRes.json().data;
             assert.equal(diag.totalCalls, 3);
+            assert.equal(diag.voiceCalls, 1);
+            assert.equal(diag.videoCalls, 2);
             assert.equal(diag.connectedCalls, 1);
             assert.equal(diag.missedCalls, 1);
             assert.equal(diag.failedCalls, 1);
+            assert.equal(diag.avgDurationSec, 120);
+            assert.equal(diag.terminationBreakdown.NORMAL, 1);
+            assert.equal(diag.terminationBreakdown.TIMEOUT, 1);
+            assert.equal(diag.terminationBreakdown.ICE_FAILED, 1);
             assert.equal(diag.recentFailedCalls.length, 2);
 
             // 2. Role change: regular admin denied, superAdmin allowed, audit logged

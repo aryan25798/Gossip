@@ -128,7 +128,7 @@ export const adminService = {
         const pastDate = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000).toISOString();
         const { data, error } = await supabase
             .from('calls')
-            .select('id, call_type, status, termination_reason, duration_seconds, created_at')
+            .select('id, type, status, end_reason, duration, created_at')
             .gte('created_at', pastDate)
             .order('created_at', { ascending: false })
             .limit(500);
@@ -148,12 +148,13 @@ export const adminService = {
         const recentFailedCalls = [];
 
         for (const c of rows) {
-            const type = String(c.call_type || 'voice').toLowerCase();
+            const type = String(c.type ?? c.call_type ?? 'voice').toLowerCase();
             if (type === 'video') videoCalls += 1;
             else voiceCalls += 1;
 
             const status = String(c.status || '').toUpperCase();
-            const reason = String(c.termination_reason || status || 'UNKNOWN').toUpperCase();
+            const endReason = c.end_reason ?? c.termination_reason ?? null;
+            const reason = String(endReason || status || 'UNKNOWN').toUpperCase();
             terminationBreakdown[reason] = (terminationBreakdown[reason] || 0) + 1;
 
             if (status === 'CONNECTED' || status === 'ENDED' || status === 'ANSWERED') connectedCalls += 1;
@@ -162,7 +163,7 @@ export const adminService = {
             else if (status === 'CANCELLED') cancelledCalls += 1;
             else if (status === 'FAILED') failedCalls += 1;
 
-            const dur = Number(c.duration_seconds || 0);
+            const dur = Number(c.duration ?? c.duration_seconds ?? 0);
             if (dur > 0) {
                 durationSum += dur;
                 durationCount += 1;
@@ -176,7 +177,7 @@ export const adminService = {
                     id: c.id,
                     callType: type,
                     status: status || 'UNKNOWN',
-                    terminationReason: c.termination_reason || null,
+                    terminationReason: endReason,
                     durationSeconds: dur,
                     createdAt: c.created_at,
                 });
