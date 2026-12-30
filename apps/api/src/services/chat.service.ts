@@ -1,9 +1,10 @@
-import type { MessageItem } from '@gossip/shared';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../plugins/errorHandler.js';
+import type { AiProviderPreference, MessageItem } from '@gossip/shared';
+import { BadRequestError, ForbiddenError, NotFoundError, ServiceUnavailableError } from '../plugins/errorHandler.js';
 import type { ChatsRepository } from '../repositories/chats.repo.js';
 import type { PushService } from './push.service.js';
+import type { AiService } from './ai.service.js';
 
-export function createChatService(chatsRepo: ChatsRepository, pushService?: PushService) {
+export function createChatService(chatsRepo: ChatsRepository, pushService?: PushService, aiService?: AiService) {
     async function assertMember(conversationId: string, userId: string) {
         const role = await chatsRepo.getParticipantRole(conversationId, userId);
         if (!role) {
@@ -458,6 +459,85 @@ export function createChatService(chatsRepo: ChatsRepository, pushService?: Push
             }
             const poll = await chatsRepo.closePoll(pollRow, userId);
             return { poll };
+        },
+
+        async setGroupAiEnabled(conversationId: string, userId: string, enabled: boolean) {
+            await assertGroupAdmin(conversationId, userId);
+            const result = await chatsRepo.setGroupAiEnabled(conversationId, enabled);
+            if (result.supported) {
+                await chatsRepo.createMessage({
+                    conversationId,
+                    senderId: userId,
+                    content: enabled
+                        ? 'Gossip AI was enabled for this group. Members can explicitly invoke @Gossip AI.'
+                        : 'Gossip AI was disabled for this group.',
+                    messageType: 'system',
+                });
+            }
+            return result;
+        },
+
+        async handleGroupAiMention(
+            conversationId: string,
+            userId: string,
+            input: { prompt: string; provider?: AiProviderPreference; postToGroup?: boolean }
+        ) {
+            const conv = await chatsRepo.findConversationById(conversationId);
+            if (!conv) {
+                throw new NotFoundError('Conversation not found', 'CHAT_NOT_FOUND');
+            }
+            await assertMember(conversationId, userId);
+            if (conv.type !== 'group') {
+                throw new BadRequestError('@Gossip AI mentions are only supported in group chats', 'NOT_A_GROUP');
+            }
+            if (!conv.aiEnabled) {
+                throw new ForbiddenError('Gossip AI is not enabled in this group', 'GROUP_AI_DISABLED');
+            }
+            if (!aiService) {
+                throw new ServiceUnavailableError('AI service is unavailable', 'AI_UNCONFIGURED');
+            }
+
+            const trimmedPrompt = input.prompt.trim();
+            if (!trimmedPrompt) {
+                throw new BadRequestError('Mention prompt cannot be empty', 'EMPTY_PROMPT');
+            }
+
+            const { messages } = await chatsRepo.listMessages(conversationId, { limit: 20, viewerUserId: userId });
+            const contextMessages = messages
+                .filter((m) => !m.isSoftDeleted && m.type !== 'system' && m.text)
+                .map((m) => ({
+                    senderName: m.senderName || 'Participant',
+                    senderId: m.senderId,
+                    text: m.text,
+                }));
+
+            const res = await aiService.assist({
+                mode: 'explain',
+                text: trimmedPrompt,
+                messages: contextMessages,
+                userId,
+                provider: input.provider,
+                isGroupContext: true,
+            });
+
+            let postedMessage: MessageItem | null = null;
+            if (input.postToGroup) {
+                const created = await chatsRepo.createMessage({
+                    conversationId,
+                    senderId: userId,
+                    content: `[Gossip AI] ${res.result}`,
+                    messageType: 'text',
+                });
+                postedMessage = created.message;
+            }
+
+            return {
+                reply: res.result,
+                provider: res.provider,
+                model: res.model,
+                fallbackUsed: res.fallbackUsed,
+                postedMessage,
+            };
         },
 
         async reapExpiredMessages() {

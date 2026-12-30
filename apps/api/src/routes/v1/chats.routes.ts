@@ -39,6 +39,8 @@ export async function chatRoutes(
     app.patch('/:chatId/mute', ctrl.setMute);
     app.patch('/:chatId/archive', ctrl.setArchive);
     app.patch('/:chatId/disappearing', ctrl.setDisappearing);
+    app.patch('/:chatId/ai', ctrl.setGroupAi);
+    app.post('/:chatId/ai-mention', ctrl.aiMention);
     app.delete('/:chatId/history', ctrl.clearHistory);
 
     app.get('/:chatId/polls', ctrl.listPolls);

@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Smile, Paperclip, Mic, Send, X, Trash2, Square, BarChart3, Wand2, Undo2, Loader2 } from "lucide-react";
+import { Smile, Paperclip, Mic, Send, X, Trash2, Square, BarChart3, Wand2, Undo2, Loader2, Bot } from "lucide-react";
 import { PollCreatorModal } from "./PollCreatorModal";
 import { assistWithAi } from "../../services/AIAgentService";
 import { motion, AnimatePresence } from "framer-motion";
 import toast from "react-hot-toast";
 import { Button } from "../ui/Button";
 import { getSmartReplies } from "../../services/AIAgentService";
-import { chatService } from "../../services/chatService";
+import { chatService, invokeGroupAiMention } from "../../services/chatService";
 import { useFriend } from "../../contexts/FriendContext";
 
 const EMOJI_GROUPS = [
@@ -56,6 +56,49 @@ export function MessageInput({
     const [showAiMenu, setShowAiMenu] = useState(false);
     const [aiWorking, setAiWorking] = useState(false);
     const [previousDraft, setPreviousDraft] = useState(null);
+    const [groupAiLoading, setGroupAiLoading] = useState(false);
+    const [groupAiPreview, setGroupAiPreview] = useState(null);
+
+    const mentionMatch =
+        chat?.type === "group" && chat?.aiEnabled
+            ? text.match(/(?:^|\s)@gossip\s+ai\s+(.+)/i)
+            : null;
+    const mentionPrompt = mentionMatch ? mentionMatch[1].trim() : "";
+
+    const handleAskGroupAi = async () => {
+        if (!chat?.id || !mentionPrompt || groupAiLoading) return;
+        setGroupAiLoading(true);
+        try {
+            const res = await invokeGroupAiMention(chat.id, {
+                prompt: mentionPrompt,
+                postToGroup: false,
+            });
+            setGroupAiPreview({
+                prompt: mentionPrompt,
+                reply: res?.reply || "",
+                provider: res?.provider || "",
+            });
+        } catch (err) {
+            toast.error(err?.message || "Gossip AI mention failed");
+        } finally {
+            setGroupAiLoading(false);
+        }
+    };
+
+    const handlePostGroupAi = async () => {
+        if (!groupAiPreview?.reply || !chat?.id) return;
+        try {
+            await handleSendMessage(`[Gossip AI] ${groupAiPreview.reply}`, null);
+            setGroupAiPreview(null);
+            setText("");
+            if (draftKey) {
+                try { localStorage.removeItem(draftKey); } catch { /* ignore */ }
+            }
+            toast.success("AI reply posted to group");
+        } catch (err) {
+            toast.error(err?.message || "Unable to post AI reply");
+        }
+    };
 
     const handleComposerAi = async (mode, opts = {}) => {
         if (aiWorking) return;
@@ -369,6 +412,64 @@ export function MessageInput({
         <div className="flex flex-col w-full relative z-20">
             {/* Smart Replies */}
             <AnimatePresence>
+                {groupAiPreview && (
+                    <motion.div
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 8 }}
+                        className="mx-3 mb-2 p-3 rounded-2xl bg-surface border border-primary/30 shadow-sm space-y-2 text-xs"
+                    >
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-primary">
+                                <Bot className="w-3.5 h-3.5" />
+                                Gossip AI preview {groupAiPreview.provider ? `· ${groupAiPreview.provider}` : ""}
+                            </span>
+                            <button
+                                type="button"
+                                aria-label="Dismiss AI preview"
+                                onClick={() => setGroupAiPreview(null)}
+                                className="text-text-2 hover:text-text-1"
+                            >
+                                <X className="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+                        <p className="text-text-1 whitespace-pre-wrap break-words leading-relaxed">{groupAiPreview.reply}</p>
+                        <div className="flex justify-end gap-2 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => setGroupAiPreview(null)}
+                                className="px-3 py-1 rounded-lg bg-surface-elevated text-text-2 hover:text-text-1 font-medium"
+                            >
+                                Dismiss
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handlePostGroupAi}
+                                className="px-3 py-1 rounded-lg bg-primary text-primary-foreground font-semibold hover:opacity-90"
+                            >
+                                Post to Group
+                            </button>
+                        </div>
+                    </motion.div>
+                )}
+                {mentionPrompt && !groupAiPreview && (
+                    <motion.div
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 6 }}
+                        className="px-3 pb-1.5"
+                    >
+                        <button
+                            type="button"
+                            disabled={groupAiLoading}
+                            onClick={handleAskGroupAi}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/12 text-primary border border-primary/25 text-xs font-semibold hover:bg-primary/20 transition-colors disabled:opacity-50"
+                        >
+                            {groupAiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Bot className="w-3.5 h-3.5" />}
+                            <span>{groupAiLoading ? "Asking @Gossip AI..." : "Ask @Gossip AI"}</span>
+                        </button>
+                    </motion.div>
+                )}
                 {suggestions.length > 0 && (
                     <motion.div
                         initial={{ opacity: 0, y: 8 }}

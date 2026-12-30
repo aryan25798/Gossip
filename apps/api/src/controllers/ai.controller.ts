@@ -59,6 +59,14 @@ const ImageGenSchema = z.object({
     provider: ProviderPrefSchema,
 });
 
+const VisionSchema = z.object({
+    imageUrl: z.string().url().max(2000),
+    prompt: z.string().max(1000).optional(),
+    conversationId: z.string().uuid().optional(),
+    provider: ProviderPrefSchema,
+    model: z.string().max(80).optional(),
+});
+
 const CreateConvSchema = z.object({
     title: z.string().trim().min(1).max(120).optional(),
     preferredProvider: ProviderPrefSchema,
@@ -261,6 +269,33 @@ export function createAiController(
                 prompt: body.prompt,
                 userId: request.user!.id,
                 provider: body.provider,
+            });
+            return sendSuccess(reply, result);
+        },
+
+        async vision(request: FastifyRequest, reply: FastifyReply) {
+            const body = VisionSchema.parse(request.body);
+            if (body.conversationId && chatsRepo) {
+                const role = await chatsRepo.getParticipantRole(body.conversationId, request.user!.id);
+                if (!role) {
+                    throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
+                }
+            }
+            let allowedHost: string | undefined;
+            if (options.supabaseUrl) {
+                try {
+                    allowedHost = new URL(options.supabaseUrl).host;
+                } catch {
+                    allowedHost = undefined;
+                }
+            }
+            const result = await aiService.analyzeImage({
+                imageUrl: body.imageUrl,
+                prompt: body.prompt,
+                allowedHost,
+                userId: request.user!.id,
+                provider: body.provider,
+                model: body.model,
             });
             return sendSuccess(reply, result);
         },

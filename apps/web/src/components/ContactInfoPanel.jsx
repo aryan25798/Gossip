@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { summarizeChat, assistWithAi, AiUnconfiguredError } from '../services/AIAgentService';
-import { X as FaTimes, Bell as FaBell, BellOff as FaBellSlash, Trash2 as FaTrash, ChevronRight as FaChevronRight, Star as FaStar, Shield as FaShieldAlt, FileText as FaFileAlt, ExternalLink as FaExternalLinkAlt, Mail as FaEnvelope, Ban as FaBan, ArrowLeft as FaArrowLeft, Phone as FaPhone, UserMinus as FaUserMinus, UserPlus as FaUserPlus, UserCog as FaUserClock, UserCheck as FaUserCheck, LogOut as FaSignOutAlt, Search as FaSearch, Timer } from 'lucide-react';
+import { X as FaTimes, Bell as FaBell, BellOff as FaBellSlash, Trash2 as FaTrash, ChevronRight as FaChevronRight, Star as FaStar, Shield as FaShieldAlt, FileText as FaFileAlt, ExternalLink as FaExternalLinkAlt, Mail as FaEnvelope, Ban as FaBan, ArrowLeft as FaArrowLeft, Phone as FaPhone, UserMinus as FaUserMinus, UserPlus as FaUserPlus, UserCog as FaUserClock, UserCheck as FaUserCheck, LogOut as FaSignOutAlt, Search as FaSearch, Timer, Bot } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../supabase';
-import { clearChat, hideChat, toggleMuteChat, listStarredMessages, unstarMessage, setDisappearingTtl } from '../services/chatService';
+import { clearChat, hideChat, toggleMuteChat, listStarredMessages, unstarMessage, setDisappearingTtl, setGroupAiEnabled } from '../services/chatService';
 import { useAuth } from '../contexts/AuthContext';
 import { useFriend } from '../contexts/FriendContext';
 import { useChat } from '../contexts/ChatContext';
@@ -81,11 +81,36 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
     const myUid = currentUser?.uid || currentUser?.id;
     const [isMuted, setIsMuted] = useState(Boolean(chat?.isMuted));
     const [disappearingTtl, setDisappearingTtlState] = useState(Number(chat?.disappearingTtlSeconds || 0));
+    const [groupAiEnabled, setGroupAiEnabledState] = useState(Boolean(chat?.aiEnabled));
+    const [togglingGroupAi, setTogglingGroupAi] = useState(false);
 
     useEffect(() => {
         setIsMuted(Boolean(chat?.isMuted));
         setDisappearingTtlState(Number(chat?.disappearingTtlSeconds || 0));
-    }, [chat?.id, chat?.isMuted, chat?.disappearingTtlSeconds]);
+        setGroupAiEnabledState(Boolean(chat?.aiEnabled));
+    }, [chat?.id, chat?.isMuted, chat?.disappearingTtlSeconds, chat?.aiEnabled]);
+
+    const handleToggleGroupAi = async () => {
+        if (!chat?.id || togglingGroupAi) return;
+        const next = !groupAiEnabled;
+        setTogglingGroupAi(true);
+        setGroupAiEnabledState(next);
+        try {
+            const res = await setGroupAiEnabled(chat.id, next);
+            if (!res?.supported) {
+                setGroupAiEnabledState(!next);
+                toast.error('Run migration 0007 in Supabase to enable Group AI.');
+                return;
+            }
+            toast.success(next ? 'Gossip AI enabled for this group' : 'Gossip AI disabled for this group');
+            refreshChats?.();
+        } catch (err) {
+            setGroupAiEnabledState(!next);
+            toast.error(err?.message || 'Unable to update Group AI setting');
+        } finally {
+            setTogglingGroupAi(false);
+        }
+    };
 
     const handleDisappearingChange = async (nextTtl) => {
         if (!chat?.id) return;
@@ -719,6 +744,47 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                 {/* Group Specific Actions */}
                                 {isGroup && (
                                     <>
+                                        {/* Group AI Opt-in Toggle */}
+                                        <div className="bg-surface-elevated/50 rounded-2xl p-4 shadow-sm border border-border/30 mt-3 space-y-2">
+                                            <div className="flex items-center justify-between gap-3">
+                                                <div className="flex items-center gap-3 min-w-0">
+                                                    <div className="w-8 h-8 rounded-full bg-primary/12 text-primary flex items-center justify-center shrink-0">
+                                                        <Bot className="w-4 h-4" />
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <span className="text-text-1 text-[14px] font-medium block">Gossip AI in Group</span>
+                                                        <span className="text-[11px] text-text-2 block">
+                                                            {groupAiEnabled ? 'Enabled — members can use @Gossip AI' : 'Disabled — private group only'}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                {amIAdmin && (
+                                                    <button
+                                                        type="button"
+                                                        role="switch"
+                                                        aria-checked={groupAiEnabled}
+                                                        aria-label="Toggle Gossip AI in group"
+                                                        disabled={togglingGroupAi}
+                                                        onClick={handleToggleGroupAi}
+                                                        className={cn(
+                                                            'w-10 h-5 rounded-full relative transition-colors shrink-0 disabled:opacity-50',
+                                                            groupAiEnabled ? 'bg-primary' : 'bg-border'
+                                                        )}
+                                                    >
+                                                        <span
+                                                            className={cn(
+                                                                'w-3.5 h-3.5 bg-white rounded-full absolute top-0.5 transition-all shadow-sm',
+                                                                groupAiEnabled ? 'left-[22px]' : 'left-0.5'
+                                                            )}
+                                                        />
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <p className="text-[11px] text-text-2 leading-relaxed">
+                                                AI only processes recent group context when a member explicitly invokes <span className="font-mono text-text-1">@Gossip AI</span> and never uses personal memory.
+                                            </p>
+                                        </div>
+
                                         {/* Participants List */}
                                         <div className="bg-surface-elevated/50 rounded-2xl p-4 shadow-sm border border-border/30 mt-4">
                                             <div className="flex items-center justify-between gap-2 mb-3">

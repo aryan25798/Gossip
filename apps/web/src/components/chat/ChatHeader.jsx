@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Phone, Video, Search, MoreVertical, ArrowLeft, Info, Pin, Archive, Flag, Trash2, X, Timer } from "lucide-react";
+import { Phone, Video, Search, MoreVertical, ArrowLeft, Info, Pin, Archive, Flag, Trash2, X, Timer, Bot } from "lucide-react";
 import toast from "react-hot-toast";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
@@ -92,6 +92,15 @@ export function ChatHeader({
                                         : chat.disappearingTtlSeconds === 604800
                                         ? '7d'
                                         : '30d'}
+                                </span>
+                            )}
+                            {chat?.type === 'group' && chat?.aiEnabled && (
+                                <span
+                                    title="Gossip AI enabled in this group"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-primary/12 text-primary text-[10px] font-semibold shrink-0"
+                                >
+                                    <Bot className="w-3 h-3" />
+                                    AI enabled
                                 </span>
                             )}
                         </h3>

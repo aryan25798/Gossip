@@ -64,11 +64,11 @@ export function createChatsRepository(supabase: SupabaseBackend) {
     return {
         async findConversationById(
             conversationId: string
-        ): Promise<{ id: string; type: string; title: string | null; disappearingTtlSeconds?: number } | null> {
+        ): Promise<{ id: string; type: string; title: string | null; disappearingTtlSeconds?: number; aiEnabled?: boolean } | null> {
             const client = supabase.getAdminClient();
             const { data, error } = await client
                 .from('conversations')
-                .select('id, type, title, disappearing_ttl_seconds')
+                .select('id, type, title, disappearing_ttl_seconds, ai_enabled')
                 .eq('id', conversationId)
                 .maybeSingle();
 
@@ -81,18 +81,29 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                         .maybeSingle();
                     if (fallback.error) throw fallback.error;
                     return fallback.data
-                        ? { ...(fallback.data as { id: string; type: string; title: string | null }), disappearingTtlSeconds: 0 }
+                        ? {
+                              ...(fallback.data as { id: string; type: string; title: string | null }),
+                              disappearingTtlSeconds: 0,
+                              aiEnabled: false,
+                          }
                         : null;
                 }
                 throw error;
             }
             if (!data) return null;
-            const row = data as { id: string; type: string; title: string | null; disappearing_ttl_seconds?: number };
+            const row = data as {
+                id: string;
+                type: string;
+                title: string | null;
+                disappearing_ttl_seconds?: number;
+                ai_enabled?: boolean;
+            };
             return {
                 id: row.id,
                 type: row.type,
                 title: row.title,
                 disappearingTtlSeconds: Number(row.disappearing_ttl_seconds || 0),
+                aiEnabled: Boolean(row.ai_enabled),
             };
         },
 
@@ -218,6 +229,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                     isMuted: Boolean(p.is_muted),
                     isArchived: Boolean(p.is_archived),
                     disappearingTtlSeconds: Number(conv.disappearing_ttl_seconds || 0),
+                    aiEnabled: Boolean(conv.ai_enabled),
                     currentUserRole:
                         p.role === 'owner' || p.role === 'admin' ? p.role : 'member',
                     chatRole,
@@ -939,6 +951,19 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 throw error;
             }
             return { supported: true, ttlSeconds };
+        },
+
+        async setGroupAiEnabled(conversationId: string, enabled: boolean): Promise<{ supported: boolean; aiEnabled: boolean }> {
+            const client = supabase.getAdminClient();
+            const { error } = await client
+                .from('conversations')
+                .update({ ai_enabled: enabled })
+                .eq('id', conversationId);
+            if (error) {
+                if (isMissingSchemaError(error)) return { supported: false, aiEnabled: false };
+                throw error;
+            }
+            return { supported: true, aiEnabled: enabled };
         },
 
         async reapExpiredMessages(): Promise<number> {

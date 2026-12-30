@@ -1,7 +1,9 @@
+import type { AiProviderId } from '@gossip/shared';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../plugins/errorHandler.js';
 import type { AuthenticatedUser } from '../middleware/auth.js';
 import type { AdminRepository } from '../repositories/admin.repo.js';
 import type { SupabaseBackend } from '../plugins/supabase.js';
+import type { AiService } from './ai.service.js';
 
 export interface WsMetricsSnapshot {
     connectedUsers: number;
@@ -11,6 +13,7 @@ export interface WsMetricsSnapshot {
 
 export interface AdminServiceOptions {
     getWsMetrics?: () => WsMetricsSnapshot;
+    aiService?: AiService;
 }
 
 export function createAdminService(
@@ -441,6 +444,33 @@ export function createAdminService(
 
         async listAuditLogs(params: { page?: number; pageSize?: number; action?: string }) {
             return adminRepo.listAuditLogs(params);
+        },
+
+        async getAiOverview(rangeDays = 7) {
+            const [status, usage] = await Promise.all([
+                options.aiService ? options.aiService.getStatus() : Promise.resolve(null),
+                adminRepo.getAiUsageOverview(rangeDays),
+            ]);
+            return {
+                status,
+                usage,
+            };
+        },
+
+        async testAiProvider(actor: AuthenticatedUser, provider: AiProviderId, model?: string) {
+            if (!options.aiService) {
+                return { ok: false, latencyMs: 0, error: 'AI service not attached' };
+            }
+            const res = await options.aiService.testPlatformProvider(provider, model);
+            await adminRepo.logAuditAction({
+                adminId: actor.id,
+                adminEmail: actor.email,
+                action: 'AI_PROVIDER_TEST',
+                targetType: 'AI_PROVIDER',
+                targetId: provider,
+                details: { ok: res.ok, latencyMs: res.latencyMs },
+            });
+            return res;
         },
     };
 }

@@ -101,6 +101,12 @@ const DisappearingSchema = z.object({
     ttlSeconds: z.union([z.literal(0), z.literal(86400), z.literal(604800), z.literal(2592000)]),
 });
 
+const GroupAiMentionSchema = z.object({
+    prompt: z.string().trim().min(1).max(2000),
+    provider: z.enum(['auto', 'openai', 'gemini']).optional(),
+    postToGroup: z.boolean().optional().default(false),
+});
+
 const CreatePollSchema = z.object({
     question: z.string().trim().min(1).max(240),
     options: z.array(z.string().trim().min(1).max(100)).min(2).max(6),
@@ -275,6 +281,20 @@ export function createChatsController(chatService: ChatService) {
             const { ttlSeconds } = DisappearingSchema.parse(request.body);
             const res = await chatService.setDisappearingTtl(chatId, request.user!.id, ttlSeconds);
             return sendSuccess(reply, res);
+        },
+
+        async setGroupAi(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const { enabled } = BooleanToggleSchema.parse(request.body);
+            const res = await chatService.setGroupAiEnabled(chatId, request.user!.id, enabled);
+            return sendSuccess(reply, res);
+        },
+
+        async aiMention(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const body = GroupAiMentionSchema.parse(request.body);
+            const res = await chatService.handleGroupAiMention(chatId, request.user!.id, body);
+            return sendSuccess(reply, res, body.postToGroup ? 201 : 200);
         },
 
         async listPolls(request: FastifyRequest, reply: FastifyReply) {

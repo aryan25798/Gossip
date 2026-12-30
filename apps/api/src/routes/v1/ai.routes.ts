@@ -34,6 +34,7 @@ export async function aiRoutes(
     app.post('/chat/stream', aiLimit, ctrl.streamChat);
     app.post('/assist', aiLimit, ctrl.assist);
     app.post('/transcribe', aiLimit, ctrl.transcribe);
+    app.post('/vision', aiLimit, ctrl.vision);
     app.post('/image', aiLimit, ctrl.generateImage);
 
     // Persistent AI Conversations

@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { assistWithAi } from '../services/AIAgentService';
+import { assistWithAi, analyzeImageWithAi } from '../services/AIAgentService';
 import { cn } from '../lib/utils';
 import { format } from 'date-fns';
 import { GEMINI_BOT_ID } from '../constants';
@@ -67,6 +67,30 @@ const Message = memo(
         const [translation, setTranslation] = useState(null);
         const [translating, setTranslating] = useState(false);
         const [targetLang, setTargetLang] = useState('English');
+        const [imageAnalysis, setImageAnalysis] = useState(null);
+        const [analyzingImage, setAnalyzingImage] = useState(false);
+
+        const imageUrlForAi =
+            message.type === 'image' || message.mediaType === 'image' || message.fileType?.startsWith('image/')
+                ? message.imageUrl || message.mediaUrl || message.fileUrl
+                : null;
+
+        const handleAnalyzeImage = async () => {
+            if (!imageUrlForAi || analyzingImage) return;
+            setShowMenu(false);
+            setAnalyzingImage(true);
+            try {
+                const res = await analyzeImageWithAi({
+                    imageUrl: imageUrlForAi,
+                    conversationId: message.conversationId || chat?.id,
+                });
+                setImageAnalysis(res.analysis || 'No description returned.');
+            } catch (err) {
+                toast.error(err?.message || 'Image analysis unavailable');
+            } finally {
+                setAnalyzingImage(false);
+            }
+        };
 
         const handleTranslate = async (lang = targetLang) => {
             if (!message.text || translating) return;
@@ -346,6 +370,15 @@ const Message = memo(
                                                 <Bot className="text-text-2 w-3.5 h-3.5" /> Ask Gossip AI
                                             </button>
                                         )}
+                                        {!message.isSoftDeleted && imageUrlForAi && (
+                                            <button
+                                                type="button"
+                                                onClick={handleAnalyzeImage}
+                                                className="w-full text-left px-3.5 py-2 hover:bg-surface-elevated flex items-center gap-2.5 text-[13px] text-text-1 font-medium"
+                                            >
+                                                <Bot className="text-text-2 w-3.5 h-3.5" /> Ask AI about image
+                                            </button>
+                                        )}
                                         {(message.mediaUrl || message.fileUrl || message.imageUrl || message.videoUrl) && (
                                             <button type="button" onClick={handleDownload} className="w-full text-left px-3.5 py-2 hover:bg-surface-elevated flex items-center gap-2.5 text-[13px] text-text-1 font-medium">
                                                 <Download className="text-text-2 w-3.5 h-3.5" /> Download
@@ -485,6 +518,41 @@ const Message = memo(
                                         </div>
                                     ) : (
                                         <p className="leading-relaxed whitespace-pre-wrap break-words">{translation}</p>
+                                    )}
+                                </div>
+                            )}
+
+                            {(analyzingImage || imageAnalysis) && !message.isSoftDeleted && (
+                                <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className={cn(
+                                        'mt-1.5 px-2.5 py-2 rounded-xl border text-xs space-y-1',
+                                        isOwn
+                                            ? 'bg-black/15 border-white/25 text-white'
+                                            : 'bg-surface border-border text-text-1'
+                                    )}
+                                >
+                                    <div className="flex items-center justify-between gap-2 text-[10px] opacity-85">
+                                        <span className="inline-flex items-center gap-1 font-semibold">
+                                            <Bot className="w-3 h-3" />
+                                            {analyzingImage ? 'Analyzing image...' : 'Image analysis'}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            aria-label="Dismiss image analysis"
+                                            onClick={() => setImageAnalysis(null)}
+                                            className="hover:opacity-75"
+                                        >
+                                            <X className="w-3 h-3" />
+                                        </button>
+                                    </div>
+                                    {analyzingImage ? (
+                                        <div className="flex items-center gap-1.5 opacity-80">
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                            <span>Analyzing...</span>
+                                        </div>
+                                    ) : (
+                                        <p className="leading-relaxed whitespace-pre-wrap break-words">{imageAnalysis}</p>
                                     )}
                                 </div>
                             )}

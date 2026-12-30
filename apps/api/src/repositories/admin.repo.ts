@@ -797,6 +797,107 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                 totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
             };
         },
+
+        async getAiUsageOverview(rangeDays = 7) {
+            const client = supabase.getAdminClient();
+            const pastDate = new Date(Date.now() - rangeDays * 86_400_000).toISOString();
+
+            const { data, error } = await client
+                .from('ai_usage_logs')
+                .select('provider, model, feature, status, fallback_used, latency_ms, prompt_tokens, completion_tokens, error_code, created_at')
+                .gte('created_at', pastDate)
+                .order('created_at', { ascending: false })
+                .limit(2000);
+
+            if (error) {
+                if (isMissingColumnOrTable(error)) {
+                    return {
+                        schemaReady: false,
+                        rangeDays,
+                        totalRequests: 0,
+                        successRequests: 0,
+                        failedRequests: 0,
+                        fallbackRequests: 0,
+                        avgLatencyMs: 0,
+                        totalTokens: 0,
+                        byProvider: {},
+                        byFeature: {},
+                        recentErrors: [],
+                    };
+                }
+                throw error;
+            }
+
+            const rows = (data || []) as Array<{
+                provider?: string;
+                model?: string;
+                feature?: string;
+                status?: string;
+                fallback_used?: boolean;
+                latency_ms?: number;
+                prompt_tokens?: number;
+                completion_tokens?: number;
+                error_code?: string | null;
+                created_at?: string;
+            }>;
+
+            let successRequests = 0;
+            let failedRequests = 0;
+            let fallbackRequests = 0;
+            let latencySum = 0;
+            let latencyCount = 0;
+            let totalTokens = 0;
+            const byProvider: Record<string, { requests: number; failures: number; tokens: number }> = {};
+            const byFeature: Record<string, number> = {};
+            const recentErrors: Array<{ provider: string; feature: string; errorCode: string; createdAt: string }> = [];
+
+            for (const row of rows) {
+                const provider = String(row.provider || 'unknown');
+                const feature = String(row.feature || 'unknown');
+                const isOk = row.status === 'success';
+                if (isOk) successRequests += 1;
+                else failedRequests += 1;
+                if (row.fallback_used) fallbackRequests += 1;
+
+                const lat = Number(row.latency_ms || 0);
+                if (lat > 0) {
+                    latencySum += lat;
+                    latencyCount += 1;
+                }
+                const tokens = Number(row.prompt_tokens || 0) + Number(row.completion_tokens || 0);
+                totalTokens += tokens;
+
+                if (!byProvider[provider]) byProvider[provider] = { requests: 0, failures: 0, tokens: 0 };
+                byProvider[provider].requests += 1;
+                if (!isOk) byProvider[provider].failures += 1;
+                byProvider[provider].tokens += tokens;
+
+                byFeature[feature] = (byFeature[feature] || 0) + 1;
+
+                if (!isOk && recentErrors.length < 20) {
+                    recentErrors.push({
+                        provider,
+                        feature,
+                        errorCode: String(row.error_code || 'UNKNOWN'),
+                        createdAt: String(row.created_at || ''),
+                    });
+                }
+            }
+
+            return {
+                schemaReady: true,
+                rangeDays,
+                totalRequests: rows.length,
+                successRequests,
+                failedRequests,
+                fallbackRequests,
+                avgLatencyMs: latencyCount > 0 ? Math.round(latencySum / latencyCount) : 0,
+                totalTokens,
+                byProvider,
+                byFeature,
+                recentErrors,
+            };
+        },
     };
 }
 

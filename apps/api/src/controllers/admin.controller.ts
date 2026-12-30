@@ -116,6 +116,14 @@ const AuditLogsQuerySchema = z.object({
     action: z.string().max(80).optional(),
 });
 
+const AiProviderParamSchema = z.object({
+    provider: z.enum(['openai', 'gemini']),
+});
+
+const AiTestBodySchema = z.object({
+    model: z.string().max(80).optional(),
+});
+
 export function createAdminController(adminService: AdminService) {
     return {
         async stats(request: FastifyRequest, reply: FastifyReply) {
@@ -293,6 +301,19 @@ export function createAdminController(adminService: AdminService) {
         async listAuditLogs(request: FastifyRequest, reply: FastifyReply) {
             const query = AuditLogsQuerySchema.parse(request.query);
             const data = await adminService.listAuditLogs(query);
+            return sendSuccess(reply, data);
+        },
+
+        async aiOverview(request: FastifyRequest, reply: FastifyReply) {
+            const { rangeDays } = StatsQuerySchema.parse(request.query);
+            const data = await adminService.getAiOverview(rangeDays);
+            return sendSuccess(reply, data);
+        },
+
+        async testAiProvider(request: FastifyRequest, reply: FastifyReply) {
+            const { provider } = AiProviderParamSchema.parse(request.params);
+            const { model } = AiTestBodySchema.parse(request.body || {});
+            const data = await adminService.testAiProvider(request.user!, provider, model);
             return sendSuccess(reply, data);
         },
     };

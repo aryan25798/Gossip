@@ -335,6 +335,109 @@ export function createAiService({ config, fetchFn = fetch, aiRepo }: AiServiceDe
             });
         },
 
+        async analyzeImage(input: {
+            imageUrl: string;
+            prompt?: string;
+            allowedHost?: string;
+            userId?: string;
+            provider?: AiProviderPreference;
+            model?: string;
+        }) {
+            const status = await gateway.getStatus(input.userId);
+            if (!status.configured) {
+                throw new ServiceUnavailableError(
+                    'No AI provider is configured. Set OPENAI_API_KEY and/or GEMINI_API_KEY on the server.',
+                    'AI_UNCONFIGURED'
+                );
+            }
+
+            let parsed: URL;
+            try {
+                parsed = new URL(input.imageUrl);
+            } catch {
+                throw new BadRequestError('Invalid image URL', 'INVALID_IMAGE_URL');
+            }
+            if (parsed.protocol !== 'https:') {
+                throw new BadRequestError('Image URL must use HTTPS', 'UNTRUSTED_IMAGE_URL');
+            }
+            if (input.allowedHost && parsed.host !== input.allowedHost) {
+                throw new BadRequestError(
+                    'Image analysis is restricted to trusted storage URLs',
+                    'UNTRUSTED_IMAGE_URL'
+                );
+            }
+
+            let imgResp: Response;
+            try {
+                imgResp = await fetchFn(parsed.toString(), {
+                    method: 'GET',
+                    signal: AbortSignal.timeout(15_000),
+                });
+            } catch (err) {
+                const msg = err instanceof Error ? err.message : 'Network error';
+                throw new ServiceUnavailableError(`Failed to fetch image: ${msg}`, 'IMAGE_FETCH_FAILED');
+            }
+
+            if (!imgResp.ok) {
+                throw new BadRequestError(`Unable to download image (HTTP ${imgResp.status})`, 'IMAGE_FETCH_FAILED');
+            }
+
+            const MAX_BYTES = 10 * 1024 * 1024;
+            const buf = Buffer.from(await imgResp.arrayBuffer());
+            if (buf.byteLength === 0) {
+                throw new BadRequestError('Image file is empty', 'EMPTY_IMAGE');
+            }
+            if (buf.byteLength > MAX_BYTES) {
+                throw new BadRequestError('Image file exceeds 10 MB analysis limit', 'IMAGE_TOO_LARGE');
+            }
+
+            const rawMime = (imgResp.headers.get('content-type') || 'image/png').split(';')[0].trim().toLowerCase();
+            if (!rawMime.startsWith('image/')) {
+                throw new BadRequestError('URL did not return a valid image content type', 'INVALID_IMAGE_TYPE');
+            }
+
+            const base64Data = buf.toString('base64');
+            const question = (input.prompt || '').trim().slice(0, 1000) || 'Describe what is shown in this image clearly and concisely.';
+
+            const res = await gateway.generate({
+                userId: input.userId,
+                feature: 'vision',
+                capability: 'vision',
+                requestedProvider: input.provider,
+                requestedModel: input.model,
+                systemInstruction: buildSystemPrompt({ feature: 'vision' }),
+                messages: [
+                    {
+                        role: 'user',
+                        content: [
+                            { type: 'text', text: question },
+                            { type: 'image', mimeType: rawMime, base64Data },
+                        ],
+                    },
+                ],
+                temperature: 0.2,
+            });
+
+            return {
+                analysis: res.text,
+                provider: res.provider,
+                model: res.model,
+                fallbackUsed: res.fallbackUsed,
+            };
+        },
+
+        async testPlatformProvider(provider: AiProviderId, model?: string) {
+            const key = provider === 'openai' ? config.openaiApiKey : config.geminiApiKey;
+            if (!key || !key.trim()) {
+                return {
+                    ok: false,
+                    latencyMs: 0,
+                    error: `Platform ${provider.toUpperCase()}_API_KEY is not configured on the server.`,
+                };
+            }
+            return gateway.testProvider(provider, key.trim(), model);
+        },
+
         // --- Persistent AI Conversations ---
         async listConversations(userId: string) {
             return aiRepo ? aiRepo.listConversations(userId) : [];

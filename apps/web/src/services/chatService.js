@@ -1401,4 +1401,25 @@ export async function submitChatReport(chatId, payload) {
         body: payload,
     });
 }
+
+export async function setGroupAiEnabled(chatId, enabled) {
+    if (!isApiConfigured || !chatId) {
+        return { supported: false, aiEnabled: false };
+    }
+    return apiRequest(`/chats/${chatId}/ai`, {
+        method: 'PATCH',
+        body: { enabled: Boolean(enabled) },
+    });
+}
+
+export async function invokeGroupAiMention(chatId, { prompt, provider, postToGroup = false }) {
+    if (!isApiConfigured || !chatId) {
+        throw new Error('Gossip AI requires the backend API.');
+    }
+    return apiRequest(`/chats/${chatId}/ai-mention`, {
+        method: 'POST',
+        body: { prompt, provider, postToGroup },
+    });
+}
+
 export const createGeminiChat = async () => null;

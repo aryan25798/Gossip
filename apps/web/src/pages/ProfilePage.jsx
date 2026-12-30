@@ -15,13 +15,25 @@ import {
     Monitor,
     Bell,
     Shield,
-    Sparkles,
+    Bot,
     Database,
     Download,
     Trash2,
     User,
     Palette,
+    KeyRound,
+    ShieldCheck,
+    Plus,
 } from "lucide-react";
+import {
+    listAiCredentials,
+    saveAiCredential,
+    deleteAiCredential,
+    testAiCredential,
+    listAiMemory,
+    upsertAiMemory,
+    clearAiMemory,
+} from "../services/AIAgentService";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
@@ -84,6 +96,13 @@ const ProfilePage = () => {
     const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
     const [requestingDelete, setRequestingDelete] = useState(false);
     const [exporting, setExporting] = useState(false);
+    const [aiCreds, setAiCreds] = useState([]);
+    const [keyInputs, setKeyInputs] = useState({ openai: "", gemini: "" });
+    const [credBusy, setCredBusy] = useState({});
+    const [aiMemory, setAiMemory] = useState([]);
+    const [memKey, setMemKey] = useState("");
+    const [memValue, setMemValue] = useState("");
+    const [memBusy, setMemBusy] = useState(false);
     const fileInputRef = useRef(null);
 
     useEffect(() => {
@@ -125,6 +144,96 @@ const ProfilePage = () => {
             });
         return () => { active = false; };
     }, [tab, currentUserId]);
+
+    useEffect(() => {
+        if (tab !== "chat_ai" || !currentUserId || !isApiConfigured) return;
+        let active = true;
+        listAiCredentials().then((list) => { if (active) setAiCreds(list); }).catch(() => {});
+        listAiMemory().then((items) => { if (active) setAiMemory(items); }).catch(() => {});
+        return () => { active = false; };
+    }, [tab, currentUserId]);
+
+    const handleSaveAiKey = async (provider) => {
+        const raw = (keyInputs[provider] || "").trim();
+        if (raw.length < 10) {
+            toast.error("Please enter a valid API key.");
+            return;
+        }
+        setCredBusy((p) => ({ ...p, [provider]: true }));
+        try {
+            const res = await saveAiCredential(provider, raw, true);
+            setKeyInputs((p) => ({ ...p, [provider]: "" }));
+            setAiCreds((prev) => {
+                const rest = prev.filter((c) => c.provider !== provider);
+                return [...rest, res.credential];
+            });
+            toast.success(`${provider} key saved securely (encrypted server-side)`);
+        } catch (err) {
+            toast.error(err?.message || "Failed to save key");
+        } finally {
+            setCredBusy((p) => ({ ...p, [provider]: false }));
+        }
+    };
+
+    const handleTestAiKey = async (provider) => {
+        setCredBusy((p) => ({ ...p, [`test_${provider}`]: true }));
+        try {
+            const raw = (keyInputs[provider] || "").trim() || undefined;
+            const res = await testAiCredential(provider, raw);
+            if (res?.ok) toast.success(`${provider} connected (${res.latencyMs}ms)`);
+            else toast.error(res?.error || `${provider} test failed`);
+        } catch (err) {
+            toast.error(err?.message || "Test failed");
+        } finally {
+            setCredBusy((p) => ({ ...p, [`test_${provider}`]: false }));
+        }
+    };
+
+    const handleDeleteAiKey = async (provider) => {
+        setCredBusy((p) => ({ ...p, [provider]: true }));
+        try {
+            await deleteAiCredential(provider);
+            setAiCreds((prev) => prev.filter((c) => c.provider !== provider));
+            toast.success(`${provider} key removed`);
+        } catch (err) {
+            toast.error(err?.message || "Failed to delete key");
+        } finally {
+            setCredBusy((p) => ({ ...p, [provider]: false }));
+        }
+    };
+
+    const handleAddMemory = async (e) => {
+        e.preventDefault();
+        if (!memKey.trim() || !memValue.trim()) return;
+        setMemBusy(true);
+        try {
+            const res = await upsertAiMemory(memKey.trim(), memValue.trim(), true);
+            setAiMemory((prev) => {
+                const rest = prev.filter((m) => m.key !== res.item.key);
+                return [...rest, res.item];
+            });
+            setMemKey("");
+            setMemValue("");
+            toast.success("AI preference saved");
+        } catch (err) {
+            toast.error(err?.message || "Failed to save AI preference");
+        } finally {
+            setMemBusy(false);
+        }
+    };
+
+    const handleClearMemory = async () => {
+        setMemBusy(true);
+        try {
+            await clearAiMemory();
+            setAiMemory([]);
+            toast.success("AI memory cleared");
+        } catch (err) {
+            toast.error(err?.message || "Failed to clear AI memory");
+        } finally {
+            setMemBusy(false);
+        }
+    };
 
     const updatePref = async (key, value) => {
         const next = { ...prefs, [key]: value };
@@ -307,7 +416,7 @@ const ProfilePage = () => {
                         { id: "appearance", label: "Appearance", icon: Palette },
                         { id: "notifications", label: "Notifications", icon: Bell },
                         { id: "privacy", label: "Privacy", icon: Shield },
-                        { id: "chat_ai", label: "Chat & AI", icon: Sparkles },
+                        { id: "chat_ai", label: "Chat & AI", icon: Bot },
                         { id: "account", label: "Account", icon: Database },
                     ]}
                 />
@@ -544,6 +653,105 @@ const ProfilePage = () => {
                                     ))}
                                 </select>
                             </div>
+                        </div>
+
+                        {/* AI Privacy Notice */}
+                        <div className="liquid-card p-4 flex items-start gap-3 border border-primary/20 bg-primary/5">
+                            <ShieldCheck className="w-4 h-4 text-primary mt-0.5 shrink-0" />
+                            <div className="text-xs text-text-2 leading-relaxed">
+                                <span className="font-semibold text-text-1">Privacy-first AI:</span> Gossip never silently scans your chats. Messages, images, or audio are sent to an AI provider only when you explicitly invoke an AI action.
+                            </div>
+                        </div>
+
+                        {/* BYOK Credentials */}
+                        <div className="liquid-card p-5 md:p-6 space-y-4">
+                            <div className="flex items-center gap-2">
+                                <KeyRound className="w-4 h-4 text-primary" />
+                                <div>
+                                    <h2 className="text-sm font-bold text-text-1 uppercase tracking-wider">Bring Your Own API Keys</h2>
+                                    <p className="text-xs text-text-2">Keys are encrypted with AES-256-GCM on the server and never stored in your browser.</p>
+                                </div>
+                            </div>
+
+                            {["openai", "gemini"].map((pid) => {
+                                const saved = aiCreds.find((c) => c.provider === pid && c.configured);
+                                return (
+                                    <div key={pid} className="p-3.5 rounded-xl bg-surface-elevated/70 border border-border/50 space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-semibold text-text-1 capitalize">{pid === "openai" ? "OpenAI API Key" : "Google Gemini API Key"}</span>
+                                            {saved ? (
+                                                <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">Saved: {saved.maskedKey}</span>
+                                            ) : (
+                                                <span className="text-[11px] text-text-2">Using platform default</span>
+                                            )}
+                                        </div>
+                                        <div className="flex flex-col sm:flex-row gap-2">
+                                            <Input
+                                                type="password"
+                                                autoComplete="off"
+                                                value={keyInputs[pid]}
+                                                onChange={(e) => setKeyInputs((p) => ({ ...p, [pid]: e.target.value }))}
+                                                placeholder={saved ? "Paste new key to rotate..." : `Enter ${pid} API key`}
+                                                className="bg-surface border-border text-xs flex-1"
+                                            />
+                                            <div className="flex items-center gap-1.5 shrink-0">
+                                                <Button type="button" size="sm" disabled={credBusy[pid]} onClick={() => handleSaveAiKey(pid)}>Save</Button>
+                                                <Button type="button" size="sm" variant="outline" disabled={credBusy[`test_${pid}`]} onClick={() => handleTestAiKey(pid)}>Test</Button>
+                                                {saved && (
+                                                    <Button type="button" size="sm" variant="ghost" disabled={credBusy[pid]} onClick={() => handleDeleteAiKey(pid)} className="text-rose-500 hover:bg-rose-500/10">
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* User-Controlled AI Memory */}
+                        <div className="liquid-card p-5 md:p-6 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                                <div>
+                                    <h2 className="text-sm font-bold text-text-1 uppercase tracking-wider">AI Memory &amp; Preferences</h2>
+                                    <p className="text-xs text-text-2">Personal instructions applied to your private AI chats (never shared in groups).</p>
+                                </div>
+                                {aiMemory.length > 0 && (
+                                    <Button type="button" size="sm" variant="ghost" disabled={memBusy} onClick={handleClearMemory} className="text-rose-500 hover:bg-rose-500/10 shrink-0">
+                                        Clear all
+                                    </Button>
+                                )}
+                            </div>
+
+                            {aiMemory.length === 0 ? (
+                                <p className="text-xs text-text-2">No saved AI memory items yet.</p>
+                            ) : (
+                                <div className="space-y-1.5">
+                                    {aiMemory.map((item) => (
+                                        <div key={item.id || item.key} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-surface-elevated text-xs">
+                                            <span className="text-text-1"><strong className="font-semibold">{item.key}:</strong> {item.value}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            <form onSubmit={handleAddMemory} className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                                <Input
+                                    value={memKey}
+                                    onChange={(e) => setMemKey(e.target.value)}
+                                    placeholder="Key (e.g. language)"
+                                    className="bg-surface-elevated border-border text-xs"
+                                />
+                                <Input
+                                    value={memValue}
+                                    onChange={(e) => setMemValue(e.target.value)}
+                                    placeholder="Value (e.g. Prefer Hindi)"
+                                    className="bg-surface-elevated border-border text-xs"
+                                />
+                                <Button type="submit" size="sm" disabled={memBusy || !memKey.trim() || !memValue.trim()} className="gap-1">
+                                    <Plus className="w-3.5 h-3.5" /> Add preference
+                                </Button>
+                            </form>
                         </div>
                         </div>
                     )}

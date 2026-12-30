@@ -479,3 +479,68 @@ export async function upsertAiMemory(key: string, value: string, enabled = true)
 export async function clearAiMemory(): Promise<void> {
     await apiRequest('/ai/memory', { method: 'DELETE' });
 }
+
+export async function analyzeImageWithAi(params: {
+    imageUrl: string;
+    prompt?: string;
+    conversationId?: string;
+    provider?: AiProviderPreference;
+}): Promise<{ analysis: string; provider: AiProviderId; model: string; fallbackUsed?: boolean }> {
+    if (!params.imageUrl) {
+        throw new Error('Image URL is required.');
+    }
+    if (!isApiConfigured) {
+        throw new AiUnconfiguredError('Image analysis requires the Gossip backend API.');
+    }
+    try {
+        return await apiRequest<{ analysis: string; provider: AiProviderId; model: string; fallbackUsed?: boolean }>(
+            '/ai/vision',
+            {
+                method: 'POST',
+                body: {
+                    imageUrl: params.imageUrl,
+                    prompt: params.prompt?.trim() || undefined,
+                    conversationId: params.conversationId || undefined,
+                    provider: params.provider,
+                },
+            }
+        );
+    } catch (err) {
+        if (err instanceof ApiClientError && (err.code === 'AI_UNCONFIGURED' || err.status === 503)) {
+            throw new AiUnconfiguredError('Image analysis is currently unavailable.');
+        }
+        throw err;
+    }
+}
+
+export async function generateImageWithAi(params: {
+    prompt: string;
+    provider?: AiProviderPreference;
+}): Promise<{ provider: AiProviderId; model: string; b64Json?: string; url?: string; revisedPrompt?: string }> {
+    if (!params.prompt.trim()) {
+        throw new Error('Image prompt is required.');
+    }
+    if (!isApiConfigured) {
+        throw new AiUnconfiguredError('Image generation requires the Gossip backend API.');
+    }
+    try {
+        return await apiRequest<{
+            provider: AiProviderId;
+            model: string;
+            b64Json?: string;
+            url?: string;
+            revisedPrompt?: string;
+        }>('/ai/image', {
+            method: 'POST',
+            body: {
+                prompt: params.prompt.trim(),
+                provider: params.provider,
+            },
+        });
+    } catch (err) {
+        if (err instanceof ApiClientError && (err.code === 'AI_UNCONFIGURED' || err.status === 503)) {
+            throw new AiUnconfiguredError('Image generation is currently unavailable.');
+        }
+        throw err;
+    }
+}

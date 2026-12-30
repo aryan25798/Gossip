@@ -66,6 +66,7 @@ export interface ChatSummary {
     isMuted: boolean;
     isArchived: boolean;
     disappearingTtlSeconds?: number;
+    aiEnabled?: boolean;
     currentUserRole: ParticipantRole;
     chatRole: Record<string, ParticipantRole>;
     participants: string[];

@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
     Bot, Send, Square, RotateCcw, Copy, Check, ThumbsUp, ThumbsDown,
-    Plus, Trash2, History, ArrowLeft, AlertTriangle, ShieldCheck, Loader2
+    Plus, Trash2, History, ArrowLeft, AlertTriangle, ShieldCheck, Loader2, ImagePlus, Download
 } from 'lucide-react';
 import {
     getAiStatus,
@@ -14,6 +14,7 @@ import {
     setAiMessageFeedback,
     streamAiChat,
     streamAiConversationMessage,
+    generateImageWithAi,
 } from '../services/AIAgentService';
 import { cn } from '../lib/utils';
 
@@ -92,8 +93,9 @@ export default function AiChatPage() {
     const { conversationId } = useParams();
     const [searchParams, setSearchParams] = useSearchParams();
 
-    const [status, setStatus] = useState({ loading: true, configured: false, providers: {}, provider: null, model: null, reason: '' });
+    const [status, setStatus] = useState({ loading: true, configured: false, providers: {}, features: {}, provider: null, model: null, reason: '' });
     const [providerPref, setProviderPref] = useState('auto');
+    const [imageMode, setImageMode] = useState(false);
     const [conversations, setConversations] = useState([]);
     const [showHistory, setShowHistory] = useState(false);
     const [messages, setMessages] = useState([]);
@@ -122,6 +124,7 @@ export default function AiChatPage() {
                 loading: false,
                 configured: Boolean(res.configured),
                 providers: res.providers || {},
+                features: res.features || {},
                 provider: res.provider || null,
                 model: res.model || null,
                 reason: res.reason || '',
@@ -193,6 +196,49 @@ export default function AiChatPage() {
 
         const userTempId = `u_${Date.now()}`;
         const assistantTempId = `a_${Date.now()}`;
+
+        if (imageMode && status.features?.imageGeneration) {
+            setMessages((prev) => [
+                ...prev,
+                { id: userTempId, role: 'user', content: text },
+                { id: assistantTempId, role: 'assistant', content: '', status: 'streaming', isImage: true },
+            ]);
+            setInput('');
+            setIsStreaming(true);
+            try {
+                const res = await generateImageWithAi({ prompt: text, provider: providerPref });
+                const src = res.b64Json ? `data:image/png;base64,${res.b64Json}` : res.url;
+                if (!mountedRef.current) return;
+                setMessages((prev) =>
+                    prev.map((m) =>
+                        m.id === assistantTempId
+                            ? {
+                                  ...m,
+                                  content: res.revisedPrompt || text,
+                                  imageSrc: src,
+                                  provider: res.provider,
+                                  model: res.model,
+                                  status: 'completed',
+                              }
+                            : m
+                    )
+                );
+            } catch (err) {
+                if (mountedRef.current) {
+                    setMessages((prev) =>
+                        prev.map((m) =>
+                            m.id === assistantTempId
+                                ? { ...m, status: 'failed', error: err?.message || 'Image generation failed.' }
+                                : m
+                        )
+                    );
+                }
+            } finally {
+                if (mountedRef.current) setIsStreaming(false);
+            }
+            return;
+        }
+
         const historySnapshot = messages
             .filter((m) => m.role === 'user' || m.role === 'assistant')
             .slice(-14)
@@ -298,7 +344,7 @@ export default function AiChatPage() {
         } finally {
             if (mountedRef.current) setIsStreaming(false);
         }
-    }, [activeConvId, isStreaming, messages, providerPref, status.configured]);
+    }, [activeConvId, imageMode, isStreaming, messages, providerPref, status.configured, status.features?.imageGeneration]);
 
     const handleCopy = async (id, content) => {
         try {
@@ -476,6 +522,30 @@ export default function AiChatPage() {
                                                             <RotateCcw size={12} /> Retry
                                                         </button>
                                                     </div>
+                                                ) : msg.isImage ? (
+                                                    <div className="space-y-2">
+                                                        {msg.imageSrc ? (
+                                                            <>
+                                                                <img
+                                                                    src={msg.imageSrc}
+                                                                    alt={msg.content || 'Generated image'}
+                                                                    className="rounded-xl max-w-full w-full sm:max-w-sm border border-border"
+                                                                />
+                                                                <div className="flex items-center justify-between gap-2 text-[11px] text-text-2">
+                                                                    <span className="truncate">{msg.content}</span>
+                                                                    <a
+                                                                        href={msg.imageSrc}
+                                                                        download={`gossip-ai-${Date.now()}.png`}
+                                                                        className="inline-flex items-center gap-1 text-primary font-medium hover:underline shrink-0"
+                                                                    >
+                                                                        <Download size={12} /> Download
+                                                                    </a>
+                                                                </div>
+                                                            </>
+                                                        ) : (
+                                                            <span className="text-xs text-text-2 animate-pulse">Generating image...</span>
+                                                        )}
+                                                    </div>
                                                 ) : (
                                                     <div>
                                                         {msg.content ? (
@@ -540,6 +610,22 @@ export default function AiChatPage() {
                         className="p-3 sm:p-4 bg-surface border-t border-border shrink-0"
                     >
                         <div className="max-w-3xl mx-auto flex items-end gap-2">
+                            {status.configured && status.features?.imageGeneration && (
+                                <button
+                                    type="button"
+                                    onClick={() => setImageMode((v) => !v)}
+                                    title={imageMode ? 'Switch back to text chat' : 'Generate Image'}
+                                    aria-label="Toggle image generation mode"
+                                    className={cn(
+                                        'h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 transition-colors',
+                                        imageMode
+                                            ? 'bg-primary/15 border-primary text-primary'
+                                            : 'bg-background border-border text-text-2 hover:text-text-1'
+                                    )}
+                                >
+                                    <ImagePlus size={17} />
+                                </button>
+                            )}
                             <textarea
                                 rows={1}
                                 value={input}
@@ -551,7 +637,13 @@ export default function AiChatPage() {
                                         sendPrompt(input);
                                     }
                                 }}
-                                placeholder={status.configured ? 'Ask Gossip AI...' : 'AI provider not configured'}
+                                placeholder={
+                                    !status.configured
+                                        ? 'AI provider not configured'
+                                        : imageMode
+                                        ? 'Describe an image to generate...'
+                                        : 'Ask Gossip AI...'
+                                }
                                 className="flex-1 resize-none max-h-32 px-4 py-2.5 rounded-2xl bg-background border border-border text-sm text-text-1 placeholder:text-text-2 focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-60"
                             />
                             {isStreaming ? (

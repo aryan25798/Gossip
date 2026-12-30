@@ -52,4 +52,8 @@ export async function adminRoutes(
 
     // Immutable audit trail
     app.get('/audit-logs', ctrl.listAuditLogs);
+
+    // AI Operations (zero prompts or secrets exposed)
+    app.get('/ai/overview', ctrl.aiOverview);
+    app.post('/ai/test/:provider', ctrl.testAiProvider);
 }

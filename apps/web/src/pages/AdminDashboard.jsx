@@ -11,12 +11,13 @@ import Announcements from '../components/admin/Announcements';
 import GodMap from '../components/admin/GodMap';
 import AdminAuditLogs from '../components/admin/AdminAuditLogs';
 import CallingDiagnostics from '../components/admin/CallingDiagnostics';
+import AiOperations from '../components/admin/AiOperations';
 import { Avatar } from '../components/ui/Avatar';
 import { GossipLogo } from '../components/ui/LiquidIcon';
 import {
     LayoutDashboard, Users, ShieldAlert, MessageSquare, Megaphone,
     MapPin, FileText, LogOut, Menu, X, ChevronRight, MessageCircle,
-    PanelLeftClose, PanelLeftOpen, Activity
+    PanelLeftClose, PanelLeftOpen, Activity, Bot
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
@@ -64,6 +65,7 @@ export const AdminDashboard = () => {
     const navItems = [
         { id: 'overview', label: 'Overview', icon: LayoutDashboard },
         { id: 'diagnostics', label: 'Calling & Realtime', icon: Activity },
+        { id: 'ai', label: 'AI Operations', icon: Bot },
         { id: 'registry', label: 'User Registry', icon: Users },
         { id: 'moderation', label: 'Moderation Queue', icon: ShieldAlert },
         { id: 'conversations', label: 'Conversations & Groups', icon: MessageSquare },
@@ -257,6 +259,7 @@ export const AdminDashboard = () => {
                 <main className="flex-1 overflow-hidden relative w-full">
                     {activeTab === 'overview' && <AdminOverview />}
                     {activeTab === 'diagnostics' && <CallingDiagnostics />}
+                    {activeTab === 'ai' && <AiOperations />}
                     {activeTab === 'registry' && <UserRegistry key={registryRefreshKey} onOpenDossier={setSelectedUserDossier} />}
                     {activeTab === 'moderation' && <ModerationQueue />}
                     {activeTab === 'conversations' && <ConversationModeration />}

@@ -832,6 +832,38 @@ export const adminService = {
             totalPages: Math.max(1, Math.ceil((count || 0) / pageSize)),
         };
     },
+
+    getAiOverview: async (rangeDays = 7) => {
+        if (!isApiConfigured) {
+            return {
+                status: null,
+                usage: {
+                    schemaReady: false,
+                    rangeDays,
+                    totalRequests: 0,
+                    successRequests: 0,
+                    failedRequests: 0,
+                    fallbackRequests: 0,
+                    avgLatencyMs: 0,
+                    totalTokens: 0,
+                    byProvider: {},
+                    byFeature: {},
+                    recentErrors: [],
+                },
+            };
+        }
+        return apiRequest(`/admin/ai/overview?rangeDays=${encodeURIComponent(rangeDays)}`);
+    },
+
+    testAiProvider: async (provider, model) => {
+        if (!isApiConfigured) {
+            return { ok: false, latencyMs: 0, error: 'Backend API is not configured' };
+        }
+        return apiRequest(`/admin/ai/test/${encodeURIComponent(provider)}`, {
+            method: 'POST',
+            body: model ? { model } : {},
+        });
+    },
 };
 
 export default adminService;

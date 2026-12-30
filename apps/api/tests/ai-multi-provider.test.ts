@@ -209,4 +209,262 @@ describe('Multi-Provider AI Gateway (Neither / OpenAI-only / Gemini-only / Both 
             await app.close();
         }
     });
+
+    it('Vision endpoint blocks untrusted hosts (SSRF) and analyzes trusted Supabase images', async () => {
+        const app = await buildApp({
+            config: parseEnv({
+                NODE_ENV: 'test',
+                SUPABASE_URL: 'https://x.supabase.co',
+                SUPABASE_SERVICE_ROLE_KEY: 'k',
+                OPENAI_API_KEY: 'sk-test-vision',
+            }),
+            supabase: mockSupabase(),
+            fetchFn: async (input) => {
+                const url = String(input);
+                if (url.startsWith('https://x.supabase.co/')) {
+                    return new Response(new Uint8Array([137, 80, 78, 71]), {
+                        status: 200,
+                        headers: { 'Content-Type': 'image/png' },
+                    });
+                }
+                return new Response(
+                    JSON.stringify({
+                        choices: [{ message: { content: 'A small PNG image.' } }],
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            },
+            enableWebSocket: false,
+        });
+        try {
+            const blocked = await app.inject({
+                method: 'POST',
+                url: '/api/v1/ai/vision',
+                headers: { authorization: 'Bearer tok' },
+                payload: { imageUrl: 'https://evil.example/a.png', prompt: 'Describe' },
+            });
+            assert.equal(blocked.statusCode, 400);
+            assert.equal(blocked.json().error.code, 'UNTRUSTED_IMAGE_URL');
+
+            const ok = await app.inject({
+                method: 'POST',
+                url: '/api/v1/ai/vision',
+                headers: { authorization: 'Bearer tok' },
+                payload: { imageUrl: 'https://x.supabase.co/storage/v1/object/public/novachat-media/test.png', prompt: 'Describe' },
+            });
+            assert.equal(ok.statusCode, 200);
+            assert.equal(ok.json().data.analysis, 'A small PNG image.');
+            assert.equal(ok.json().data.provider, 'openai');
+        } finally {
+            await app.close();
+        }
+    });
+
+    it('Group AI mention rejects disabled groups (403 GROUP_AI_DISABLED) and succeeds when enabled', async () => {
+        const GROUP_ID = '22222222-2222-4222-8222-222222222222';
+        let aiEnabled = false;
+        const customSupabase: SupabaseBackend = {
+            isConfigured: true,
+            async verifyAccessToken(token: string) {
+                return token === 'tok' ? { id: USER.id, email: USER.email } : null;
+            },
+            getAdminClient() {
+                const makeChain = (table: string) => {
+                    const chain = {
+                        select() { return chain; },
+                        eq() { return chain; },
+                        neq() { return chain; },
+                        order() { return chain; },
+                        limit() {
+                            if (table === 'messages') {
+                                return Promise.resolve({
+                                    data: [
+                                        {
+                                            id: '33333333-3333-4333-8333-333333333333',
+                                            conversation_id: GROUP_ID,
+                                            sender_id: USER.id,
+                                            content: 'Let us meet Friday at 5pm',
+                                            message_type: 'text',
+                                            status: 'sent',
+                                            reactions: {},
+                                            created_at: new Date().toISOString(),
+                                            users: { display_name: 'Alice', avatar_url: null },
+                                        },
+                                    ],
+                                    error: null,
+                                });
+                            }
+                            return Promise.resolve({ data: [], error: null });
+                        },
+                        async maybeSingle() {
+                            if (table === 'users') return { data: USER, error: null };
+                            if (table === 'conversations') {
+                                return {
+                                    data: { id: GROUP_ID, type: 'group', title: 'Team', ai_enabled: aiEnabled, disappearing_ttl_seconds: 0 },
+                                    error: null,
+                                };
+                            }
+                            if (table === 'conversation_participants') {
+                                return { data: { role: 'admin' }, error: null };
+                            }
+                            return { data: null, error: null };
+                        },
+                        update(payload: Record<string, unknown>) {
+                            if (table === 'conversations' && 'ai_enabled' in payload) {
+                                aiEnabled = Boolean(payload.ai_enabled);
+                            }
+                            return chain;
+                        },
+                        insert() {
+                            return {
+                                select() {
+                                    return {
+                                        async single() {
+                                            return {
+                                                data: {
+                                                    id: '44444444-4444-4444-8444-444444444444',
+                                                    conversation_id: GROUP_ID,
+                                                    sender_id: USER.id,
+                                                    content: 'notice',
+                                                    message_type: 'system',
+                                                    status: 'sent',
+                                                    reactions: {},
+                                                    created_at: new Date().toISOString(),
+                                                },
+                                                error: null,
+                                            };
+                                        },
+                                    };
+                                },
+                                then(resolve: (v: unknown) => unknown) {
+                                    return Promise.resolve({ data: null, error: null }).then(resolve);
+                                },
+                            };
+                        },
+                        then(resolve: (v: unknown) => unknown) {
+                            return Promise.resolve({ data: [], error: null }).then(resolve);
+                        },
+                    };
+                    return chain;
+                };
+                return { from: (t: string) => makeChain(t) } as unknown as ReturnType<SupabaseBackend['getAdminClient']>;
+            },
+            async checkConnectivity() { return { supabaseApi: true, postgresPool: null }; },
+            async close() {},
+        };
+
+        const app = await buildApp({
+            config: parseEnv({
+                NODE_ENV: 'test',
+                SUPABASE_URL: 'https://x.supabase.co',
+                SUPABASE_SERVICE_ROLE_KEY: 'k',
+                OPENAI_API_KEY: 'sk-test-group-ai',
+            }),
+            supabase: customSupabase,
+            fetchFn: async () =>
+                new Response(
+                    JSON.stringify({
+                        choices: [{ message: { content: 'Meeting is Friday at 5pm.' } }],
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                ),
+            enableWebSocket: false,
+        });
+        try {
+            const denied = await app.inject({
+                method: 'POST',
+                url: `/api/v1/chats/${GROUP_ID}/ai-mention`,
+                headers: { authorization: 'Bearer tok' },
+                payload: { prompt: 'When is the meeting?' },
+            });
+            assert.equal(denied.statusCode, 403);
+            assert.equal(denied.json().error.code, 'GROUP_AI_DISABLED');
+
+            const toggle = await app.inject({
+                method: 'PATCH',
+                url: `/api/v1/chats/${GROUP_ID}/ai`,
+                headers: { authorization: 'Bearer tok' },
+                payload: { enabled: true },
+            });
+            assert.equal(toggle.statusCode, 200);
+            assert.equal(toggle.json().data.aiEnabled, true);
+
+            const ok = await app.inject({
+                method: 'POST',
+                url: `/api/v1/chats/${GROUP_ID}/ai-mention`,
+                headers: { authorization: 'Bearer tok' },
+                payload: { prompt: 'When is the meeting?' },
+            });
+            assert.equal(ok.statusCode, 200);
+            assert.equal(ok.json().data.reply, 'Meeting is Friday at 5pm.');
+            assert.equal(ok.json().data.postedMessage, null);
+        } finally {
+            await app.close();
+        }
+    });
+
+    it('Admin AI overview enforces RBAC (403 for user, 200 for admin)', async () => {
+        const ADMIN = { ...USER, id: '99999999-9999-4999-8999-999999999999', email: 'admin@example.com', role: 'admin' };
+        const rbacSupabase: SupabaseBackend = {
+            isConfigured: true,
+            async verifyAccessToken(token: string) {
+                if (token === 'user-tok') return { id: USER.id, email: USER.email };
+                if (token === 'admin-tok') return { id: ADMIN.id, email: ADMIN.email };
+                return null;
+            },
+            getAdminClient() {
+                let lastId = '';
+                const makeChain = (table: string) => {
+                    const chain = {
+                        select() { return chain; },
+                        eq(col: string, val: string) { if (col === 'id') lastId = val; return chain; },
+                        gte() { return chain; },
+                        order() { return chain; },
+                        limit() { return Promise.resolve({ data: [], error: null }); },
+                        async maybeSingle() {
+                            if (table === 'users') return { data: lastId === ADMIN.id ? ADMIN : USER, error: null };
+                            return { data: null, error: null };
+                        },
+                        then(resolve: (v: unknown) => unknown) {
+                            return Promise.resolve({ data: [], error: null }).then(resolve);
+                        },
+                    };
+                    return chain;
+                };
+                return { from: (t: string) => makeChain(t) } as unknown as ReturnType<SupabaseBackend['getAdminClient']>;
+            },
+            async checkConnectivity() { return { supabaseApi: true, postgresPool: null }; },
+            async close() {},
+        };
+
+        const app = await buildApp({
+            config: parseEnv({
+                NODE_ENV: 'test',
+                SUPABASE_URL: 'https://x.supabase.co',
+                SUPABASE_SERVICE_ROLE_KEY: 'k',
+                OPENAI_API_KEY: 'sk-test-admin-ai',
+            }),
+            supabase: rbacSupabase,
+            enableWebSocket: false,
+        });
+        try {
+            const forbidden = await app.inject({
+                method: 'GET',
+                url: '/api/v1/admin/ai/overview',
+                headers: { authorization: 'Bearer user-tok' },
+            });
+            assert.equal(forbidden.statusCode, 403);
+
+            const allowed = await app.inject({
+                method: 'GET',
+                url: '/api/v1/admin/ai/overview?rangeDays=7',
+                headers: { authorization: 'Bearer admin-tok' },
+            });
+            assert.equal(allowed.statusCode, 200);
+            assert.equal(allowed.json().data.status.configured, true);
+            assert.equal(allowed.json().data.usage.totalRequests, 0);
+        } finally {
+            await app.close();
+        }
+    });
 });
