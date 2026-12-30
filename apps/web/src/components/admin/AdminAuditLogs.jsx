@@ -41,22 +41,22 @@ export const AdminAuditLogs = () => {
         if (action.includes('BAN')) {
             return 'bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400 border-amber-200 dark:border-amber-900/40';
         }
-        return 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400 border-indigo-200 dark:border-indigo-900/40';
+        return 'bg-primary/10 text-primary border-primary/20';
     };
 
     return (
-        <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-950 overflow-hidden w-full">
+        <div className="flex flex-col h-full bg-background overflow-hidden w-full">
             {/* Header & Filter Area */}
-            <div className="p-3 sm:p-6 pb-3 sm:pb-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-3 sm:space-y-4">
+            <div className="p-3 sm:p-6 pb-3 sm:pb-4 bg-surface border-b border-border shrink-0 space-y-3 sm:space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                     <div className="min-w-0">
-                        <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 truncate">
+                        <h2 className="text-base sm:text-xl font-bold text-text-1 flex items-center gap-2 truncate">
                             <span>Security & Audit Trail</span>
-                            <span className="text-xs font-semibold text-slate-500 bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full shrink-0">
+                            <span className="text-xs font-semibold text-slate-500 bg-surface-elevated px-2.5 py-0.5 rounded-full shrink-0">
                                 {totalCount} Events
                             </span>
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        <p className="text-xs text-text-2 mt-0.5 truncate">
                             Immutable administrative action ledger and compliance records.
                         </p>
                     </div>
@@ -64,7 +64,7 @@ export const AdminAuditLogs = () => {
                     <button
                         onClick={fetchLogs}
                         disabled={loading}
-                        className="p-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-xl transition-colors self-start sm:self-auto shrink-0"
+                        className="p-2 bg-surface-elevated hover:bg-slate-200 text-text-1 rounded-xl transition-colors self-start sm:self-auto shrink-0"
                         title="Refresh audit logs"
                     >
                         <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
@@ -78,7 +78,7 @@ export const AdminAuditLogs = () => {
                             setActionFilter(e.target.value);
                             setPage(1);
                         }}
-                        className="w-full sm:w-auto px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-700 dark:text-slate-200 cursor-pointer"
+                        className="w-full sm:w-auto px-3 py-1.5 bg-surface-elevated border border-border rounded-xl text-xs text-text-1 cursor-pointer"
                     >
                         <option value="all">All Actions</option>
                         <option value="USER_BAN">User Ban</option>
@@ -100,7 +100,7 @@ export const AdminAuditLogs = () => {
             {/* Desktop Table (Hidden on < md) */}
             <div className="hidden md:block flex-1 overflow-auto custom-scrollbar">
                 <table className="w-full text-left border-collapse min-w-[750px] text-xs">
-                    <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
+                    <thead className="sticky top-0 z-10 bg-surface-elevated text-text-2 text-[11px] font-bold uppercase tracking-wider border-b border-border">
                         <tr>
                             <th className="py-3 px-4">Action</th>
                             <th className="py-3 px-4">Administrator</th>
@@ -110,7 +110,7 @@ export const AdminAuditLogs = () => {
                             <th className="py-3 px-4 text-right">Details</th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    <tbody className="divide-y divide-border">
                         {loading && logs.length === 0 ? (
                             <tr>
                                 <td colSpan={6} className="py-12 text-center text-slate-400">Loading audit history...</td>
@@ -121,13 +121,13 @@ export const AdminAuditLogs = () => {
                             </tr>
                         ) : (
                             logs.map((log) => (
-                                <tr key={log.id} className="hover:bg-slate-100/60 dark:hover:bg-slate-800/40 transition-colors">
+                                <tr key={log.id} className="hover:bg-surface-elevated/60 transition-colors">
                                     <td className="py-3 px-4">
                                         <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${getActionBadge(log.action)}`}>
                                             {log.action}
                                         </span>
                                     </td>
-                                    <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
+                                    <td className="py-3 px-4 font-mono text-text-1">
                                         {log.admin_email || 'System'}
                                     </td>
                                     <td className="py-3 px-4 font-semibold text-slate-500 uppercase text-[10px]">
@@ -142,7 +142,7 @@ export const AdminAuditLogs = () => {
                                     <td className="py-3 px-4 text-right">
                                         <button
                                             onClick={() => setSelectedLog(log)}
-                                            className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 text-slate-600 dark:text-slate-300 font-semibold transition-colors"
+                                            className="px-2.5 py-1 rounded-lg border border-border hover:bg-slate-100 text-slate-600 dark:text-slate-300 font-semibold transition-colors"
                                         >
                                             View Metadata
                                         </button>
@@ -162,7 +162,7 @@ export const AdminAuditLogs = () => {
                     <div className="text-center py-12 text-slate-400">No audit events found.</div>
                 ) : (
                     logs.map((log) => (
-                        <div key={log.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm space-y-2.5 text-xs">
+                        <div key={log.id} className="bg-surface border border-border rounded-2xl p-4 shadow-sm space-y-2.5 text-xs">
                             <div className="flex items-center justify-between gap-2">
                                 <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${getActionBadge(log.action)}`}>
                                     {log.action}
@@ -172,15 +172,17 @@ export const AdminAuditLogs = () => {
                                 </span>
                             </div>
 
-                            <div className="space-y-1 text-slate-600 dark:text-slate-400 text-[11px]">
-                                <p><strong className="text-slate-800 dark:text-slate-200">Admin:</strong> {log.admin_email || 'System'}</p>
-                                <p><strong className="text-slate-800 dark:text-slate-200">Target:</strong> {log.target_type} ({log.target_id || '—'})</p>
+                            <div className="space-y-1 text-text-2 text-[11px]">
+                                <p><strong className="text-text-1">Admin:</strong> {log.admin_email || 'System'}</p>
+                                <p><strong className="text-text-1">Target:</strong> {log.target_type} ({log.target_id || '—'})</p>
+                                {log.reason && <p><strong className="text-text-1">Reason:</strong> {log.reason}</p>}
+                                {log.outcome && <p><strong className="text-text-1">Outcome:</strong> {log.outcome}</p>}
                             </div>
 
                             <div className="pt-1 flex justify-end">
                                 <button
                                     onClick={() => setSelectedLog(log)}
-                                    className="px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 text-slate-700 dark:text-slate-300 font-semibold text-xs"
+                                    className="px-3 py-1 rounded-xl border border-border hover:bg-slate-100 text-text-1 font-semibold text-xs"
                                 >
                                     View Metadata
                                 </button>
@@ -202,20 +204,23 @@ export const AdminAuditLogs = () => {
             {/* Details Modal */}
             {selectedLog && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col">
+                    <div className="w-full max-w-lg bg-surface border border-border rounded-2xl p-4 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col">
                         <div className="flex items-center justify-between mb-3 shrink-0">
-                            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                            <h3 className="text-sm font-bold text-text-1">
                                 Audit Log Record
                             </h3>
-                            <button onClick={() => setSelectedLog(null)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                            <button onClick={() => setSelectedLog(null)} className="p-1 rounded-lg text-text-2 hover:text-text-1">
                                 <X size={18} />
                             </button>
                         </div>
                         <div className="space-y-3 text-xs overflow-y-auto custom-scrollbar flex-1">
-                            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 font-mono space-y-1">
+                            <div className="p-3 rounded-xl bg-surface-elevated font-mono space-y-1">
                                 <p><strong>Action:</strong> {selectedLog.action}</p>
                                 <p><strong>Admin:</strong> {selectedLog.admin_email}</p>
                                 <p><strong>Target:</strong> {selectedLog.target_type} ({selectedLog.target_id})</p>
+                                <p><strong>Outcome:</strong> {selectedLog.outcome || 'success'}</p>
+                                {selectedLog.reason && <p><strong>Reason:</strong> {selectedLog.reason}</p>}
+                                {selectedLog.correlation_id && <p><strong>Correlation ID:</strong> {selectedLog.correlation_id}</p>}
                                 <p><strong>Time:</strong> {selectedLog.created_at}</p>
                             </div>
                             <div>

@@ -234,16 +234,16 @@ export const ModerationQueue = () => {
     };
 
     return (
-        <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-950 overflow-hidden w-full">
+        <div className="flex flex-col h-full bg-background overflow-hidden w-full">
             {/* Header & Tabs Area */}
-            <div className="p-3 sm:p-6 pb-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
+            <div className="p-3 sm:p-6 pb-0 bg-surface border-b border-border shrink-0">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-3 sm:mb-4">
                     <div className="min-w-0">
-                        <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 truncate">
-                            <ShieldAlert className="text-indigo-600 dark:text-indigo-400 shrink-0" size={20} />
+                        <h2 className="text-base sm:text-xl font-bold text-text-1 flex items-center gap-2 truncate">
+                            <ShieldAlert className="text-primary shrink-0" size={20} />
                             <span>The Shield — Moderation Queue</span>
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        <p className="text-xs text-text-2 mt-0.5 truncate">
                             Triage reported transmissions, flagged keywords, and GDPR deletion requests.
                         </p>
                     </div>
@@ -254,7 +254,7 @@ export const ModerationQueue = () => {
                             else if (activeTab === 'flagged') fetchFlagged();
                             else if (activeTab === 'deletions') fetchDeletions();
                         }}
-                        className="p-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl transition-colors self-start sm:self-auto shrink-0"
+                        className="p-2 bg-surface-elevated hover:bg-surface-elevated text-text-1 rounded-xl transition-colors self-start sm:self-auto shrink-0"
                         title="Refresh Queue"
                     >
                         <RefreshCw size={15} className={reportsLoading || flaggedLoading || deletionsLoading ? 'animate-spin' : ''} />
@@ -262,12 +262,12 @@ export const ModerationQueue = () => {
                 </div>
 
                 {/* Tab Navigation */}
-                <div className="flex gap-2 sm:gap-6 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold text-slate-500 overflow-x-auto custom-scrollbar">
+                <div className="flex gap-2 sm:gap-6 border-b border-border text-xs font-semibold text-slate-500 overflow-x-auto custom-scrollbar">
                     <button
                         onClick={() => setActiveTab('reports')}
                         className={`py-2.5 sm:py-3 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
                             activeTab === 'reports'
-                                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
+                                ? 'border-primary text-primary font-bold'
                                 : 'border-transparent hover:text-slate-800 dark:hover:text-slate-200'
                         }`}
                     >
@@ -284,7 +284,7 @@ export const ModerationQueue = () => {
                         onClick={() => setActiveTab('flagged')}
                         className={`py-2.5 sm:py-3 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
                             activeTab === 'flagged'
-                                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
+                                ? 'border-primary text-primary font-bold'
                                 : 'border-transparent hover:text-slate-800 dark:hover:text-slate-200'
                         }`}
                     >
@@ -301,14 +301,14 @@ export const ModerationQueue = () => {
                         onClick={() => setActiveTab('deletions')}
                         className={`py-2.5 sm:py-3 border-b-2 flex items-center gap-2 transition-all whitespace-nowrap shrink-0 ${
                             activeTab === 'deletions'
-                                ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400 font-bold'
+                                ? 'border-primary text-primary font-bold'
                                 : 'border-transparent hover:text-slate-800 dark:hover:text-slate-200'
                         }`}
                     >
                         <AlertTriangle size={15} />
                         <span>Deletion Requests</span>
                         {deletionsTotal > 0 && (
-                            <span className="px-2 py-0.5 text-[10px] rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold">
+                            <span className="px-2 py-0.5 text-[10px] rounded-full bg-slate-200 dark:bg-slate-800 text-text-1 font-bold">
                                 {deletionsTotal}
                             </span>
                         )}
@@ -320,7 +320,7 @@ export const ModerationQueue = () => {
             {activeTab === 'reports' && (
                 <div className="flex-1 flex flex-col overflow-hidden min-h-0">
                     {/* Status Filter */}
-                    <div className="p-3 sm:p-4 px-3 sm:px-6 bg-slate-50 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0 overflow-x-auto custom-scrollbar">
+                    <div className="p-3 sm:p-4 px-3 sm:px-6 bg-slate-50 dark:bg-slate-900/50 border-b border-border flex items-center justify-between shrink-0 overflow-x-auto custom-scrollbar">
                         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                             <span className="text-xs text-slate-500 font-medium">Filter Status:</span>
                             {['all', 'pending', 'resolved', 'rejected'].map(status => (
@@ -332,8 +332,8 @@ export const ModerationQueue = () => {
                                     }}
                                     className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-semibold capitalize transition-all shrink-0 ${
                                         statusFilter === status
-                                            ? 'bg-indigo-600 text-white shadow-sm'
-                                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                            ? 'bg-primary text-primary-foreground shadow-sm'
+                                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-border'
                                     }`}
                                 >
                                     {status}
@@ -348,19 +348,19 @@ export const ModerationQueue = () => {
                         ) : reports.length === 0 ? (
                             <div className="text-center py-12 sm:py-16 text-slate-400">
                                 <CheckCircle2 size={36} className="mx-auto text-emerald-500 mb-2" />
-                                <p className="font-semibold text-slate-700 dark:text-slate-300">All Clear</p>
+                                <p className="font-semibold text-text-1">All Clear</p>
                                 <p className="text-xs text-slate-400 mt-1">No user reports in the "{statusFilter}" queue.</p>
                             </div>
                         ) : (
                             reports.map(rep => (
-                                <div key={rep.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
-                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+                                <div key={rep.id} className="bg-surface border border-border rounded-2xl p-4 sm:p-5 shadow-sm space-y-3 sm:space-y-4">
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-3">
                                         <div className="flex items-center gap-2 flex-wrap">
                                             <span className="text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                                                 {rep.category || 'General'}
                                             </span>
                                             <span className="text-xs font-semibold text-slate-500">
-                                                Priority: <strong className="text-slate-700 dark:text-slate-300 capitalize">{rep.priority}</strong>
+                                                Priority: <strong className="text-text-1 capitalize">{rep.priority}</strong>
                                             </span>
                                         </div>
                                         <span className="text-[11px] sm:text-xs text-slate-400">
@@ -371,7 +371,7 @@ export const ModerationQueue = () => {
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 text-xs">
                                         <div>
                                             <p className="text-slate-400 font-semibold mb-1 uppercase tracking-wider text-[10px]">Offending Message Content</p>
-                                            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-medium break-words">
+                                            <div className="p-3 rounded-xl bg-surface-elevated/60 border border-border text-text-1 font-medium break-words">
                                                 {rep.message?.content || '[Message text or attachment]'}
                                             </div>
                                         </div>
@@ -386,14 +386,14 @@ export const ModerationQueue = () => {
                                     {/* Action Bar */}
                                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
                                         <div className="flex items-center gap-2 text-xs text-slate-500 min-w-0">
-                                            <span className="truncate">Reported User: <strong className="text-slate-900 dark:text-slate-100">{rep.reported_user?.display_name || rep.reported_user?.email}</strong></span>
+                                            <span className="truncate">Reported User: <strong className="text-text-1">{rep.reported_user?.display_name || rep.reported_user?.email}</strong></span>
                                         </div>
 
                                         {rep.status === 'pending' && (
                                             <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
                                                 <button
                                                     onClick={() => handleDismissReport(rep.id)}
-                                                    className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
+                                                    className="px-3 py-1.5 rounded-xl border border-border hover:bg-slate-100 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
                                                 >
                                                     Dismiss
                                                 </button>
@@ -439,20 +439,20 @@ export const ModerationQueue = () => {
                         ) : flaggedMessages.length === 0 ? (
                             <div className="text-center py-12 sm:py-16 text-slate-400">
                                 <CheckCircle2 size={36} className="mx-auto text-emerald-500 mb-2" />
-                                <p className="font-semibold text-slate-700 dark:text-slate-300">No Flagged Messages</p>
+                                <p className="font-semibold text-text-1">No Flagged Messages</p>
                                 <p className="text-xs text-slate-400 mt-1">All flagged transmissions have been triaged.</p>
                             </div>
                         ) : (
                             flaggedMessages.map(msg => (
-                                <div key={msg.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                                <div key={msg.id} className="bg-surface border border-border rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
                                     <div className="flex items-start gap-3 sm:gap-4 min-w-0">
                                         <Avatar src={msg.sender?.avatar_url} alt={msg.sender?.display_name} size="md" className="shrink-0" />
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-center gap-2 flex-wrap">
-                                                <span className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">{msg.sender?.display_name || 'User'}</span>
+                                                <span className="font-bold text-sm text-text-1 truncate">{msg.sender?.display_name || 'User'}</span>
                                                 <span className="text-[10px] text-slate-400">{msg.created_at ? format(new Date(msg.created_at), 'MMM dd, HH:mm') : ''}</span>
                                             </div>
-                                            <p className="text-xs text-slate-700 dark:text-slate-300 mt-1.5 p-2.5 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/30 break-words">
+                                            <p className="text-xs text-text-1 mt-1.5 p-2.5 rounded-xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/30 break-words">
                                                 {msg.content}
                                             </p>
                                         </div>
@@ -461,7 +461,7 @@ export const ModerationQueue = () => {
                                     <div className="flex items-center gap-2 self-end md:self-center shrink-0">
                                         <button
                                             onClick={() => handleClearFlag(msg.id)}
-                                            className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1 transition-colors"
+                                            className="px-3 py-1.5 rounded-xl bg-surface-elevated hover:bg-slate-200 text-xs font-semibold text-text-1 flex items-center gap-1 transition-colors"
                                         >
                                             <CheckCircle2 size={13} className="text-emerald-500" /> Clear
                                         </button>
@@ -497,16 +497,16 @@ export const ModerationQueue = () => {
                         ) : deletionUsers.length === 0 ? (
                             <div className="text-center py-12 sm:py-16 text-slate-400">
                                 <CheckCircle2 size={36} className="mx-auto text-emerald-500 mb-2" />
-                                <p className="font-semibold text-slate-700 dark:text-slate-300">No Pending Requests</p>
+                                <p className="font-semibold text-text-1">No Pending Requests</p>
                                 <p className="text-xs text-slate-400 mt-1">There are no outstanding GDPR account deletion requests.</p>
                             </div>
                         ) : (
                             deletionUsers.map(user => (
-                                <div key={user.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div key={user.id} className="bg-surface border border-border rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                     <div className="flex items-center gap-3 min-w-0">
                                         <Avatar src={user.avatar_url} alt={user.display_name} size="md" className="shrink-0" />
                                         <div className="min-w-0">
-                                            <h4 className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">{user.display_name || 'Anonymous User'}</h4>
+                                            <h4 className="font-semibold text-sm text-text-1 truncate">{user.display_name || 'Anonymous User'}</h4>
                                             <p className="text-xs text-slate-500 font-mono truncate">{user.email || user.id}</p>
                                         </div>
                                     </div>
@@ -514,7 +514,7 @@ export const ModerationQueue = () => {
                                     <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
                                         <button
                                             onClick={() => handleRejectDeletion(user)}
-                                            className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
+                                            className="px-3 py-1.5 rounded-xl border border-border hover:bg-slate-100 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
                                         >
                                             Dismiss Request
                                         </button>

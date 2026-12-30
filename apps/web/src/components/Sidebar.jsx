@@ -1,19 +1,22 @@
 import React, { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import ChatList from "./ChatList";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { GossipLogo } from "./ui/LiquidIcon";
-import { Sparkles, Sun, Moon, MoreVertical, Search, MessageSquarePlus, Disc, Users, Settings, LogOut, Bell, Archive, X } from "lucide-react";
+import { Bot, Bookmark, Sun, Moon, MoreVertical, Search, MessageSquarePlus, Disc, Users, Settings, LogOut, Bell, Archive, X } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useNotification } from "../contexts/NotificationContext";
+import { createDirectChat } from "../services/chatService";
 import { NotificationDrawer } from "./NotificationDrawer";
 import CreateGroupModal from "./CreateGroupModal";
 import AiAssistantModal from "./AiAssistantModal";
 import { cn } from "../lib/utils";
 
 const Sidebar = React.memo(() => {
+    const navigate = useNavigate();
     const { currentUser, logout } = useAuth();
     const { resolvedTheme, toggleTheme } = useTheme();
     const { unreadCount } = useNotification();
@@ -23,6 +26,18 @@ const Sidebar = React.memo(() => {
     const [showNotifications, setShowNotifications] = useState(false);
     const [showArchived, setShowArchived] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
+
+    const handleOpenSavedMessages = async () => {
+        const uid = currentUser?.id || currentUser?.uid;
+        if (!uid) return;
+        setShowMenu(false);
+        try {
+            const chatId = await createDirectChat(uid, uid);
+            if (chatId) navigate(`/c/${chatId}`);
+        } catch (err) {
+            toast.error("Unable to open Saved Messages: " + (err?.message || "Please try again."));
+        }
+    };
 
     const handleLogout = async () => {
         try {
@@ -63,7 +78,7 @@ const Sidebar = React.memo(() => {
                         aria-label="Ask Gossip AI"
                         onClick={handleOpenAiAssistant}
                     >
-                        <Sparkles className="w-[18px] h-[18px]" />
+                        <Bot className="w-[18px] h-[18px]" strokeWidth={1.8} />
                     </Button>
                     <Button
                         variant="ghost"
@@ -108,7 +123,7 @@ const Sidebar = React.memo(() => {
                         aria-label="Ask Gossip AI"
                         onClick={handleOpenAiAssistant}
                     >
-                        <Sparkles className="w-[18px] h-[18px]" />
+                        <Bot className="w-[18px] h-[18px]" strokeWidth={1.8} />
                     </Button>
                     <Button
                         variant="ghost"
@@ -152,6 +167,13 @@ const Sidebar = React.memo(() => {
                         >
                             <Users className="w-4 h-4 text-primary" />
                             <span>New group</span>
+                        </button>
+                        <button
+                            className="w-full flex items-center gap-2.5 text-left px-3.5 py-2.5 rounded-xl text-[14px] text-text-1 hover:bg-surface-elevated transition-colors font-medium"
+                            onClick={handleOpenSavedMessages}
+                        >
+                            <Bookmark className="w-4 h-4 text-primary" />
+                            <span>Saved Messages</span>
                         </button>
                         <Link
                             to="/profile"

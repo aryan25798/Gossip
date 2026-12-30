@@ -110,7 +110,7 @@ export const AdminDashboard = () => {
 
                     <button
                         onClick={() => setIsMobileMenuOpen(false)}
-                        className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0"
+                        className="lg:hidden p-1.5 rounded-lg text-text-2 hover:text-text-1 shrink-0"
                         title="Close menu"
                     >
                         <X size={18} />
@@ -150,10 +150,10 @@ export const AdminDashboard = () => {
                 </nav>
 
                 {/* Sidebar Footer: App Switcher & Logout */}
-                <div className="p-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 shrink-0 space-y-1 overflow-hidden">
+                <div className="p-2.5 border-t border-border bg-surface-elevated/60 shrink-0 space-y-1 overflow-hidden">
                     <button
                         onClick={() => navigate('/')}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors overflow-hidden ${
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-surface-elevated transition-colors overflow-hidden ${
                             isSidebarCollapsed ? 'lg:justify-center lg:px-0' : ''
                         }`}
                         title="Open Gossip Messenger"
@@ -184,7 +184,7 @@ export const AdminDashboard = () => {
                         {/* Mobile Drawer Trigger (Visible < lg) */}
                         <button
                             onClick={() => setIsMobileMenuOpen(true)}
-                            className="lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                            className="lg:hidden p-2 rounded-xl text-text-2 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
                             title="Open navigation drawer"
                         >
                             <Menu size={20} />
@@ -193,7 +193,7 @@ export const AdminDashboard = () => {
                         {/* Desktop Sidebar Collapse Toggle (Visible >= lg) */}
                         <button
                             onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                            className="hidden lg:flex p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+                            className="hidden lg:flex p-2 rounded-xl text-text-2 hover:text-text-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
                             title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                         >
                             {isSidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
@@ -203,13 +203,13 @@ export const AdminDashboard = () => {
                         <div className="hidden md:flex items-center gap-2 text-xs font-medium text-slate-500 min-w-0 truncate">
                             <span className="shrink-0">Admin Portal</span>
                             <ChevronRight size={14} className="text-slate-400 shrink-0" />
-                            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate max-w-[140px] lg:max-w-[200px]">
+                            <span className="font-semibold text-text-1 truncate max-w-[140px] lg:max-w-[200px]">
                                 {currentTabObj.label}
                             </span>
                         </div>
 
                         {/* Mobile Tab Title (Phone) */}
-                        <span className="md:hidden font-bold text-xs text-slate-900 dark:text-slate-100 truncate max-w-[130px] sm:max-w-[180px]">
+                        <span className="md:hidden font-bold text-xs text-text-1 truncate max-w-[130px] sm:max-w-[180px]">
                             {currentTabObj.label}
                         </span>
                     </div>
@@ -219,7 +219,7 @@ export const AdminDashboard = () => {
                         {/* Return to Chat App Button */}
                         <button
                             onClick={() => navigate('/')}
-                            className="p-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors shrink-0 flex items-center gap-1.5"
+                            className="p-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-surface-elevated hover:bg-surface-elevated text-xs font-semibold text-text-1 transition-colors shrink-0 flex items-center gap-1.5"
                             title="Return to Gossip Messenger"
                         >
                             <MessageCircle size={15} className="text-emerald-500 shrink-0" />
@@ -227,7 +227,7 @@ export const AdminDashboard = () => {
                         </button>
 
                         {/* Live Telemetry Pulse (Only on very wide screens xl: >= 1280px) */}
-                        <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+                        <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-elevated border border-border text-xs font-semibold text-text-1 shrink-0">
                             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                             <span>System Nominal</span>
                         </div>
@@ -235,10 +235,10 @@ export const AdminDashboard = () => {
                         {/* Admin Identity Badge */}
                         <div className="flex items-center gap-2 shrink-0">
                             <div className="text-right hidden sm:block max-w-[100px] md:max-w-[130px] lg:max-w-[160px] truncate">
-                                <p className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-none truncate">
+                                <p className="text-xs font-bold text-text-1 leading-none truncate">
                                     {currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Administrator'}
                                 </p>
-                                <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold uppercase tracking-wider block mt-0.5 truncate">
+                                <span className="text-[10px] text-primary font-bold uppercase tracking-wider block mt-0.5 truncate">
                                     {currentUser?.role || 'SuperAdmin'}
                                 </span>
                             </div>
@@ -247,7 +247,7 @@ export const AdminDashboard = () => {
                                 alt="Admin"
                                 fallback="A"
                                 size="sm"
-                                className="w-8 h-8 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
+                                className="w-8 h-8 rounded-full border border-border shrink-0"
                             />
                         </div>
                     </div>

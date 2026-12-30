@@ -162,18 +162,18 @@ export const Announcements = () => {
     };
 
     return (
-        <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-950 overflow-hidden">
+        <div className="flex flex-col h-full bg-background overflow-hidden">
             {/* Header & Controls Area */}
-            <div className="p-3 sm:p-6 pb-3 sm:pb-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 space-y-3 sm:space-y-4">
+            <div className="p-3 sm:p-6 pb-3 sm:pb-4 bg-surface border-b border-border shrink-0 space-y-3 sm:space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                     <div>
-                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <h2 className="text-lg sm:text-xl font-bold text-text-1 flex items-center gap-2">
                             Megaphone — Broadcast Announcements
-                            <span className="text-xs font-semibold text-slate-500 bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full">
+                            <span className="text-xs font-semibold text-slate-500 bg-surface-elevated px-2.5 py-0.5 rounded-full">
                                 {totalCount} Broadcasts
                             </span>
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        <p className="text-xs text-text-2 mt-0.5">
                             Author and manage platform-wide alerts and system notices.
                         </p>
                     </div>
@@ -181,7 +181,7 @@ export const Announcements = () => {
                     <div className="flex items-center gap-2">
                         <button
                             onClick={() => setShowComposer(!showComposer)}
-                            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
+                            className="px-3.5 py-2 bg-primary hover:opacity-90 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
                         >
                             <Plus size={15} />
                             <span>New Announcement</span>
@@ -189,7 +189,7 @@ export const Announcements = () => {
                         <button
                             onClick={fetchAnnouncements}
                             disabled={loading}
-                            className="p-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-xl transition-colors"
+                            className="p-2 bg-surface-elevated hover:bg-slate-200 text-text-1 rounded-xl transition-colors"
                         >
                             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
                         </button>
@@ -204,7 +204,7 @@ export const Announcements = () => {
                             setTypeFilter(e.target.value);
                             setPage(1);
                         }}
-                        className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-700 dark:text-slate-200 cursor-pointer"
+                        className="px-3 py-1.5 bg-surface-elevated border border-border rounded-xl text-xs text-text-1 cursor-pointer"
                     >
                         <option value="all">All Types</option>
                         <option value="info">Info</option>
@@ -218,7 +218,7 @@ export const Announcements = () => {
                             setPriorityFilter(e.target.value);
                             setPage(1);
                         }}
-                        className="px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-700 dark:text-slate-200 cursor-pointer"
+                        className="px-3 py-1.5 bg-surface-elevated border border-border rounded-xl text-xs text-text-1 cursor-pointer"
                     >
                         <option value="all">All Priorities</option>
                         <option value="normal">Normal</option>
@@ -246,7 +246,7 @@ export const Announcements = () => {
             {showComposer && (
                 <div className="p-6 bg-indigo-50/50 dark:bg-indigo-950/20 border-b border-indigo-100 dark:border-indigo-900/40 shrink-0 animate-in slide-in-from-top-4 duration-200">
                     <form onSubmit={handleCreate} className="max-w-2xl space-y-4">
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <h3 className="text-sm font-bold text-text-1 flex items-center gap-2">
                             <Megaphone size={16} className="text-indigo-600" />
                             Compose Platform Broadcast
                         </h3>
@@ -258,14 +258,14 @@ export const Announcements = () => {
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
                                 required
-                                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                                className="w-full px-3 py-2 text-xs bg-surface border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
                             />
 
                             <div className="flex gap-2">
                                 <select
                                     value={type}
                                     onChange={(e) => setType(e.target.value)}
-                                    className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                    className="flex-1 px-3 py-2 text-xs bg-surface border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
                                 >
                                     <option value="info">Info Notice</option>
                                     <option value="warning">Maintenance Warning</option>
@@ -275,7 +275,7 @@ export const Announcements = () => {
                                 <select
                                     value={priority}
                                     onChange={(e) => setPriority(e.target.value)}
-                                    className="flex-1 px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                    className="flex-1 px-3 py-2 text-xs bg-surface border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
                                 >
                                     <option value="normal">Normal</option>
                                     <option value="high">High Priority</option>
@@ -290,21 +290,21 @@ export const Announcements = () => {
                             onChange={(e) => setBody(e.target.value)}
                             rows={3}
                             required
-                            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            className="w-full px-3 py-2 text-xs bg-surface border border-slate-300 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         />
 
                         <div className="flex items-center justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => setShowComposer(false)}
-                                className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                className="px-3.5 py-1.5 rounded-xl border border-border text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                             >
                                 Cancel
                             </button>
                             <button
                                 type="submit"
                                 disabled={submitting}
-                                className="px-4 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm"
+                                className="px-4 py-1.5 rounded-xl bg-primary hover:opacity-90 text-white text-xs font-semibold shadow-sm"
                             >
                                 {submitting ? 'Publishing...' : 'Publish Announcement'}
                             </button>
@@ -320,7 +320,7 @@ export const Announcements = () => {
                 ) : announcements.length === 0 ? (
                     <div className="text-center py-12 sm:py-16 text-slate-400">
                         <CheckCircle2 size={36} className="mx-auto text-emerald-500 mb-2" />
-                        <p className="font-semibold text-slate-700 dark:text-slate-300">No Announcements</p>
+                        <p className="font-semibold text-text-1">No Announcements</p>
                         <p className="text-xs text-slate-400 mt-1">Click "New Announcement" to broadcast to all users.</p>
                     </div>
                 ) : (
@@ -329,10 +329,10 @@ export const Announcements = () => {
                         return (
                             <div
                                 key={item.id}
-                                className={`p-4 sm:p-5 bg-white dark:bg-slate-900 border rounded-2xl shadow-sm transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                                className={`p-4 sm:p-5 bg-surface border rounded-2xl shadow-sm transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 ${
                                     isSelected
-                                        ? 'border-indigo-400 dark:border-indigo-600 bg-indigo-50/20'
-                                        : 'border-slate-200 dark:border-slate-800'
+                                        ? 'border-indigo-400 dark:border-primary bg-indigo-50/20'
+                                        : 'border-border'
                                 }`}
                             >
                                 <div className="flex items-start gap-3 min-w-0">
@@ -344,7 +344,7 @@ export const Announcements = () => {
                                     />
                                     <div className="min-w-0 flex-1">
                                         <div className="flex items-center gap-2 flex-wrap">
-                                            <h4 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">{item.title}</h4>
+                                            <h4 className="font-bold text-sm text-text-1 truncate">{item.title}</h4>
                                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                                                 item.type === 'alert'
                                                     ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60'
@@ -359,7 +359,7 @@ export const Announcements = () => {
                                                     Live
                                                 </span>
                                             ) : (
-                                                <span className="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full uppercase">
+                                                <span className="text-[10px] font-bold text-slate-400 bg-surface-elevated px-2 py-0.5 rounded-full uppercase">
                                                     Archived
                                                 </span>
                                             )}
@@ -376,7 +376,7 @@ export const Announcements = () => {
                                 <div className="flex items-center gap-2 self-end md:self-center shrink-0">
                                     <button
                                         onClick={() => handleToggleActive(item)}
-                                        className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                                        className="p-2 rounded-xl border border-border hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
                                         title={item.is_active ? 'Archive broadcast' : 'Activate broadcast'}
                                     >
                                         {item.is_active ? <EyeOff size={15} /> : <Eye size={15} />}

@@ -129,10 +129,12 @@ export const UserRegistry = ({ onOpenDossier }) => {
             confirmText: willBan ? 'Ban Account' : 'Unban Account',
             isDestructive: willBan,
             requirePhrase: null,
-            onConfirm: async () => {
+            requireReason: true,
+            reasonPlaceholder: willBan ? 'Reason for banning this account' : 'Reason for restoring this account',
+            onConfirm: async (reason) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
-                    await adminService.banUser(user.id, willBan, currentUser);
+                    await adminService.banUser(user.id, willBan, currentUser, reason);
                     toast.success(willBan ? 'User banned' : 'User unbanned');
                     fetchUsers();
                 } catch (err) {
@@ -150,12 +152,14 @@ export const UserRegistry = ({ onOpenDossier }) => {
             confirmText: 'Permanently Erase Account',
             isDestructive: true,
             requirePhrase: 'PURGE',
-            onConfirm: async () => {
+            requireReason: true,
+            reasonPlaceholder: 'Justification for permanent account erasure',
+            onConfirm: async (reason) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 setBulkProcessing(true);
                 setProcessingText('Executing atomic account erasure...');
                 try {
-                    await adminService.eraseUser(user.id, currentUser);
+                    await adminService.eraseUser(user.id, currentUser, reason);
                     toast.success(`Account ${user.email} successfully purged.`);
                     fetchUsers();
                 } catch (err) {
@@ -176,12 +180,14 @@ export const UserRegistry = ({ onOpenDossier }) => {
             message: `Are you sure you want to ${willBan ? 'ban' : 'unban'} ${ids.length} selected user accounts?`,
             confirmText: willBan ? 'Ban Selected' : 'Unban Selected',
             isDestructive: willBan,
-            onConfirm: async () => {
+            requireReason: true,
+            reasonPlaceholder: willBan ? 'Reason for bulk ban' : 'Reason for bulk restore',
+            onConfirm: async (reason) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 setBulkProcessing(true);
                 setProcessingText(`${willBan ? 'Banning' : 'Restoring'} accounts...`);
                 try {
-                    await adminService.bulkBanUsers(ids, willBan, currentUser);
+                    await adminService.bulkBanUsers(ids, willBan, currentUser, reason);
                     setSelectedIds(new Set());
                     toast.success(`${willBan ? 'Banned' : 'Restored'} ${ids.length} accounts`);
                     fetchUsers();
@@ -203,12 +209,14 @@ export const UserRegistry = ({ onOpenDossier }) => {
             confirmText: 'Erase Selected Accounts',
             isDestructive: true,
             requirePhrase: 'CONFIRM DELETION',
-            onConfirm: async () => {
+            requireReason: true,
+            reasonPlaceholder: 'Justification for bulk account erasure',
+            onConfirm: async (reason) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 setBulkProcessing(true);
                 setProcessingText(`Erasing ${ids.length} accounts in batch...`);
                 try {
-                    const result = await adminService.bulkEraseUsers(ids, currentUser);
+                    const result = await adminService.bulkEraseUsers(ids, currentUser, reason);
                     toast.success(`Bulk Erasure Complete: ${result.success_count} succeeded, ${result.fail_count} failed.`);
                     setSelectedIds(new Set());
                     fetchUsers();
@@ -246,18 +254,18 @@ export const UserRegistry = ({ onOpenDossier }) => {
     const isAllSelected = users.length > 0 && selectedIds.size === users.length;
 
     return (
-        <div className="flex flex-col h-full bg-slate-50 dark:bg-slate-950 overflow-hidden w-full">
+        <div className="flex flex-col h-full bg-background overflow-hidden w-full">
             {/* Header & Controls Area */}
-            <div className="p-3 sm:p-6 pb-3 sm:pb-4 space-y-3 sm:space-y-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0">
+            <div className="p-3 sm:p-6 pb-3 sm:pb-4 space-y-3 sm:space-y-4 border-b border-border bg-surface shrink-0">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                     <div className="min-w-0">
-                        <h2 className="text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2 truncate">
+                        <h2 className="text-base sm:text-xl font-bold text-text-1 flex items-center gap-2 truncate">
                             <span>User Registry</span>
-                            <span className="text-xs font-semibold text-slate-500 bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full shrink-0">
+                            <span className="text-xs font-semibold text-slate-500 bg-surface-elevated px-2.5 py-0.5 rounded-full shrink-0">
                                 {totalCount} Total
                             </span>
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                        <p className="text-xs text-text-2 mt-0.5 truncate">
                             Search, filter, inspect, and moderate all platform user accounts.
                         </p>
                     </div>
@@ -265,7 +273,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                     <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
                         <button
                             onClick={handleExportCSV}
-                            className="px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                            className="px-3 py-2 bg-surface-elevated hover:bg-surface-elevated text-text-1 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
                             title="Export current page to CSV"
                         >
                             <Download size={14} />
@@ -274,7 +282,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                         <button
                             onClick={fetchUsers}
                             disabled={loading}
-                            className="p-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl transition-colors"
+                            className="p-2 bg-surface-elevated hover:bg-surface-elevated text-text-1 rounded-xl transition-colors"
                             title="Refresh users"
                         >
                             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
@@ -292,7 +300,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                             placeholder="Search by name, email, or user ID..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all shadow-sm"
+                            className="w-full pl-9 pr-4 py-2 bg-surface-elevated/80 border border-border rounded-xl text-xs text-text-1 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all shadow-sm"
                         />
                     </div>
 
@@ -304,7 +312,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                 setRoleFilter(e.target.value);
                                 setPage(1);
                             }}
-                            className="px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                            className="px-3 py-2 bg-surface-elevated/80 border border-border rounded-xl text-xs text-text-1 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                         >
                             <option value="all">All Roles</option>
                             <option value="user">User</option>
@@ -318,7 +326,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                 setStatusFilter(e.target.value);
                                 setPage(1);
                             }}
-                            className="px-3 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
+                            className="px-3 py-2 bg-surface-elevated/80 border border-border rounded-xl text-xs text-text-1 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                         >
                             <option value="all">All Statuses</option>
                             <option value="active">Active Only</option>
@@ -361,7 +369,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
             {/* Desktop Table View (Hidden on mobile < md) */}
             <div className="hidden md:block flex-1 overflow-auto custom-scrollbar">
                 <table className="w-full text-left border-collapse min-w-[760px]">
-                    <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
+                    <thead className="sticky top-0 z-10 bg-surface-elevated text-text-2 text-[11px] font-bold uppercase tracking-wider border-b border-border">
                         <tr>
                             <th className="py-3 px-4 w-10">
                                 <input
@@ -394,7 +402,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                             <th className="py-3 px-4 text-right">Actions</th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+                    <tbody className="divide-y divide-border text-xs">
                         {loading && users.length === 0 ? (
                             <tr>
                                 <td colSpan={7} className="p-8 text-center text-slate-400">
@@ -407,7 +415,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                         ) : users.length === 0 ? (
                             <tr>
                                 <td colSpan={7} className="p-12 text-center text-slate-400">
-                                    <p className="font-semibold text-sm text-slate-600 dark:text-slate-400">No users found</p>
+                                    <p className="font-semibold text-sm text-text-2">No users found</p>
                                     <p className="text-xs text-slate-400 mt-1">Try adjusting your search terms or filters.</p>
                                 </td>
                             </tr>
@@ -418,7 +426,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                     <tr
                                         key={user.id}
                                         onClick={() => onOpenDossier && onOpenDossier(user)}
-                                        className={`group cursor-pointer hover:bg-slate-100/60 dark:hover:bg-slate-800/40 transition-colors ${
+                                        className={`group cursor-pointer hover:bg-surface-elevated/60 transition-colors ${
                                             isSelected ? 'bg-indigo-50/50 dark:bg-indigo-950/20' : ''
                                         }`}
                                     >
@@ -440,10 +448,10 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                                     alt={user.display_name}
                                                     fallback={user.display_name?.[0]}
                                                     size="sm"
-                                                    className="w-8 h-8 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
+                                                    className="w-8 h-8 rounded-full border border-border shrink-0"
                                                 />
                                                 <div className="min-w-0">
-                                                    <p className="font-semibold text-slate-900 dark:text-slate-100 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                                    <p className="font-semibold text-text-1 truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
                                                         {user.display_name || 'Anonymous User'}
                                                     </p>
                                                     <p className="text-[10px] text-slate-400 font-mono truncate">
@@ -462,8 +470,8 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                         <td className="py-3.5 px-4">
                                             <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                                                 user.role === 'admin' || user.role === 'superAdmin'
-                                                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800'
-                                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                                                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-primary border border-indigo-200 dark:border-indigo-800'
+                                                    : 'bg-surface-elevated text-text-2'
                                             }`}>
                                                 {user.role || 'user'}
                                             </span>
@@ -531,7 +539,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                     </div>
                 ) : users.length === 0 ? (
                     <div className="text-center py-12 text-slate-400">
-                        <p className="font-semibold text-sm text-slate-600 dark:text-slate-400">No users found</p>
+                        <p className="font-semibold text-sm text-text-2">No users found</p>
                         <p className="text-xs text-slate-400 mt-1">Try adjusting your search terms or filters.</p>
                     </div>
                 ) : (
@@ -540,10 +548,10 @@ export const UserRegistry = ({ onOpenDossier }) => {
                         return (
                             <div
                                 key={user.id}
-                                className={`bg-white dark:bg-slate-900 border rounded-2xl p-4 shadow-sm space-y-3 transition-colors ${
+                                className={`bg-surface border rounded-2xl p-4 shadow-sm space-y-3 transition-colors ${
                                     isSelected
                                         ? 'border-indigo-500 bg-indigo-50/20 dark:bg-indigo-950/20'
-                                        : 'border-slate-200 dark:border-slate-800'
+                                        : 'border-border'
                                 }`}
                             >
                                 {/* User Info Header */}
@@ -560,10 +568,10 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                             alt={user.display_name}
                                             fallback={user.display_name?.[0]}
                                             size="sm"
-                                            className="w-9 h-9 rounded-full border border-slate-200 dark:border-slate-700 shrink-0"
+                                            className="w-9 h-9 rounded-full border border-border shrink-0"
                                         />
                                         <div className="min-w-0">
-                                            <p className="font-bold text-xs text-slate-900 dark:text-slate-100 truncate">
+                                            <p className="font-bold text-xs text-text-1 truncate">
                                                 {user.display_name || 'Anonymous User'}
                                             </p>
                                             <p className="text-[11px] text-slate-500 truncate">
@@ -591,8 +599,8 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                 </div>
 
                                 {/* Metadata Row */}
-                                <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
-                                    <span>Role: <strong className="text-slate-700 dark:text-slate-300 uppercase">{user.role || 'user'}</strong></span>
+                                <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-border">
+                                    <span>Role: <strong className="text-text-1 uppercase">{user.role || 'user'}</strong></span>
                                     <span>Joined: {user.created_at ? format(new Date(user.created_at), 'MMM dd, yyyy') : '—'}</span>
                                 </div>
 
@@ -600,7 +608,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                 <div className="flex items-center justify-between gap-2 pt-1">
                                     <button
                                         onClick={() => onOpenDossier && onOpenDossier(user)}
-                                        className="flex-1 py-1.5 px-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                                        className="flex-1 py-1.5 px-2 bg-surface-elevated hover:bg-slate-200 text-text-1 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
                                     >
                                         <Eye size={13} />
                                         <span>Dossier</span>
@@ -650,6 +658,8 @@ export const UserRegistry = ({ onOpenDossier }) => {
                 confirmText={confirmModal.confirmText}
                 isDestructive={confirmModal.isDestructive}
                 requirePhrase={confirmModal.requirePhrase}
+                requireReason={confirmModal.requireReason}
+                reasonPlaceholder={confirmModal.reasonPlaceholder}
                 onConfirm={confirmModal.onConfirm}
                 onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
             />
