@@ -492,7 +492,7 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                 client.from('conversation_participants').select('user_id, role, users(id, display_name, avatar_url, email)').eq('conversation_id', chatId),
                 client
                     .from('messages')
-                    .select('*, users(display_name, avatar_url, email)', { count: 'exact' })
+                    .select('*, users!messages_sender_id_fkey(display_name, avatar_url, email)', { count: 'exact' })
                     .eq('conversation_id', chatId)
                     .order('created_at', { ascending: false })
                     .range(from, to),
@@ -536,7 +536,7 @@ export function createAdminRepository(supabase: SupabaseBackend) {
 
             const { data, count, error } = await client
                 .from('messages')
-                .select('*, sender:users(id, display_name, email, avatar_url)', { count: 'exact' })
+                .select('*, sender:users!messages_sender_id_fkey(id, display_name, email, avatar_url)', { count: 'exact' })
                 .eq('status', 'flagged')
                 .order('created_at', { ascending: false })
                 .range(from, to);

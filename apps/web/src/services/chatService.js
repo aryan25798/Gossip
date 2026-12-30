@@ -66,7 +66,7 @@ export const chatService = {
             try {
                 const { data, error } = await supabase
                     .from('messages')
-                    .select('*, users(id, display_name, avatar_url)')
+                    .select('*, users!messages_sender_id_fkey(id, display_name, avatar_url)')
                     .eq('conversation_id', chatId)
                     .order('created_at', { ascending: false })
                     .limit(50);
@@ -951,7 +951,7 @@ export const chatService = {
 
             let query = supabase
                 .from('messages')
-                .select('*, users(id, display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(id, display_name, avatar_url)')
                 .eq('conversation_id', chatId)
                 .order('created_at', { ascending: false })
                 .limit(limit);
@@ -976,7 +976,7 @@ export const chatService = {
         try {
             let query = supabase
                 .from('messages')
-                .select('*, users(id, display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(id, display_name, avatar_url)')
                 .eq('conversation_id', chatId)
                 .order('created_at', { ascending: false })
                 .limit(limit);

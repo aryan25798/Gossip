@@ -348,7 +348,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
 
             let query = client
                 .from('messages')
-                .select('*, users(display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(display_name, avatar_url)')
                 .eq('conversation_id', conversationId)
                 .order('created_at', { ascending: false })
                 .limit(safeLimit);
@@ -377,7 +377,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             const client = supabase.getAdminClient();
             const { data, error } = await client
                 .from('messages')
-                .select('*, users(display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(display_name, avatar_url)')
                 .eq('conversation_id', conversationId)
                 .eq('id', messageId)
                 .maybeSingle();
@@ -406,7 +406,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
 
             const { data: existing } = await client
                 .from('messages')
-                .select('*, users(display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(display_name, avatar_url)')
                 .eq('conversation_id', input.conversationId)
                 .eq('client_message_id', clientMessageId)
                 .maybeSingle();
@@ -462,14 +462,14 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             let { data, error } = await client
                 .from('messages')
                 .insert(expiresAt ? { ...basePayload, expires_at: expiresAt } : basePayload)
-                .select('*, users(display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(display_name, avatar_url)')
                 .single();
 
             if (error && expiresAt && isMissingSchemaError(error)) {
                 const retry = await client
                     .from('messages')
                     .insert(basePayload)
-                    .select('*, users(display_name, avatar_url)')
+                    .select('*, users!messages_sender_id_fkey(display_name, avatar_url)')
                     .single();
                 data = retry.data;
                 error = retry.error;
@@ -525,7 +525,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 })
                 .eq('conversation_id', conversationId)
                 .eq('id', messageId)
-                .select('*, users(display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(display_name, avatar_url)')
                 .single();
 
             if (error) throw error;
@@ -545,7 +545,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 })
                 .eq('conversation_id', conversationId)
                 .eq('id', messageId)
-                .select('*, users(display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(display_name, avatar_url)')
                 .single();
 
             if (error) throw error;
@@ -572,7 +572,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 .update({ deleted_for: list, updated_at: new Date().toISOString() })
                 .eq('conversation_id', conversationId)
                 .eq('id', messageId)
-                .select('*, users(display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(display_name, avatar_url)')
                 .single();
 
             if (error) throw error;
@@ -780,7 +780,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             const client = supabase.getAdminClient();
             let query = client
                 .from('messages')
-                .select('*, users(id, display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(id, display_name, avatar_url)')
                 .eq('conversation_id', conversationId)
                 .eq('is_deleted', false);
             if (messageType && messageType !== 'all') {
@@ -823,7 +823,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
 
             let query = client
                 .from('messages')
-                .select('*, users(id, display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(id, display_name, avatar_url)')
                 .in('conversation_id', convIds)
                 .eq('is_deleted', false);
             if (messageType && messageType !== 'all') {
@@ -867,7 +867,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             const client = supabase.getAdminClient();
             const { data, error } = await client
                 .from('messages')
-                .select('*, users(id, display_name, avatar_url)')
+                .select('*, users!messages_sender_id_fkey(id, display_name, avatar_url)')
                 .eq('conversation_id', conversationId)
                 .eq('is_pinned', true)
                 .eq('is_deleted', false)
@@ -915,7 +915,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             const client = supabase.getAdminClient();
             let query = client
                 .from('starred_messages')
-                .select('message_id, conversation_id, created_at, messages(*, users(id, display_name, avatar_url))')
+                .select('message_id, conversation_id, created_at, messages(*, users!messages_sender_id_fkey(id, display_name, avatar_url))')
                 .eq('user_id', userId)
                 .order('created_at', { ascending: false })
                 .limit(100);
