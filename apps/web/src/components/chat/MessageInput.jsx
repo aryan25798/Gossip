@@ -297,8 +297,9 @@ export function MessageInput({
         }
         rec.onstop = async () => {
             stopRecordingTracks(rec);
-            const finalMime = rec.mimeType || "audio/webm";
-            const ext = finalMime.includes("mp4") ? "m4a" : "webm";
+            const rawMime = (rec.mimeType || "audio/webm").split(";")[0].trim().toLowerCase();
+            const finalMime = rawMime === "video/webm" ? "audio/webm" : (rawMime || "audio/webm");
+            const ext = finalMime.includes("mp4") ? "m4a" : finalMime.includes("ogg") ? "ogg" : "webm";
             const blob = new Blob(recordChunksRef.current, { type: finalMime });
             recordChunksRef.current = [];
             mediaRecorderRef.current = null;

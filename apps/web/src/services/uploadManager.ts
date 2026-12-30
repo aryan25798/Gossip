@@ -11,6 +11,10 @@ export const MAX_FILE_SIZE = MAX_FILE_SIZE_BYTES;
 export const DEFAULT_CHUNK_SIZE = DEFAULT_TUS_CHUNK_BYTES;
 export const ALLOWED_MIME_TYPES = SAFE_MEDIA_MIME_TYPES;
 
+export function normalizeMimeType(raw?: string | null): string {
+    return (raw || '').split(';')[0].trim().toLowerCase();
+}
+
 export interface UploadProgressEvent {
     bytesUploaded: number;
     bytesTotal: number;
@@ -56,7 +60,8 @@ export class UploadManager {
         if (file.size === 0) {
             throw new Error('Zero-byte empty files cannot be uploaded.');
         }
-        if (file.type && !ALLOWED_MIME_TYPES.includes(file.type)) {
+        const normalizedType = normalizeMimeType(file.type);
+        if (normalizedType && !ALLOWED_MIME_TYPES.includes(normalizedType)) {
             throw new Error(`Unsupported or unsafe file type (${file.type}).`);
         }
         return true;
@@ -83,12 +88,14 @@ export class UploadManager {
             throw new Error('Authentication required before uploading media.');
         }
 
+        const contentType = normalizeMimeType(file.type) || 'application/octet-stream';
+
         if (isApiConfigured) {
             await apiRequest('/media/presigned-url', {
                 method: 'POST',
                 body: {
                     fileName: file.name,
-                    fileType: file.type || 'application/octet-stream',
+                    fileType: contentType,
                     fileSize: file.size,
                     ...(conversationId ? { conversationId } : {}),
                 },
@@ -108,7 +115,7 @@ export class UploadManager {
                 metadata: {
                     bucketName: bucket,
                     objectName: objectPath,
-                    contentType: file.type || 'application/octet-stream',
+                    contentType,
                     cacheControl: '3600',
                 },
                 chunkSize: DEFAULT_CHUNK_SIZE,
@@ -134,7 +141,7 @@ export class UploadManager {
                         path: objectPath,
                         bucket,
                         size: file.size,
-                        mimeType: file.type || 'application/octet-stream',
+                        mimeType: contentType,
                         fileName: file.name,
                     });
                 },

@@ -99,4 +99,42 @@ describe('Media upload security validation', () => {
         assert.equal(validateMagicBytes(validPdf, 'application/pdf'), true);
         assert.equal(validateMagicBytes(fakePng, 'application/pdf'), false);
     });
+
+    it('normalizes parameterized audio MIME types while rejecting unsafe ones', () => {
+        const webm = validateUploadMetadata({
+            fileName: 'voice_note.webm',
+            mimeType: 'audio/webm;codecs=opus',
+            fileSize: 2048,
+            maxBytes: 1024 * 1024,
+        });
+        assert.equal(webm.normalizedMimeType, 'audio/webm');
+        assert.equal(webm.resolvedExt, '.webm');
+
+        const ogg = validateUploadMetadata({
+            fileName: 'voice_note.ogg',
+            mimeType: 'audio/ogg; codecs=opus',
+            fileSize: 2048,
+            maxBytes: 1024 * 1024,
+        });
+        assert.equal(ogg.normalizedMimeType, 'audio/ogg');
+
+        const mp4 = validateUploadMetadata({
+            fileName: 'voice_note.m4a',
+            mimeType: 'audio/mp4;codecs=mp4a.40.2',
+            fileSize: 2048,
+            maxBytes: 1024 * 1024,
+        });
+        assert.equal(mp4.normalizedMimeType, 'audio/mp4');
+
+        assert.throws(
+            () =>
+                validateUploadMetadata({
+                    fileName: 'bad.html',
+                    mimeType: 'text/html; charset=utf-8',
+                    fileSize: 512,
+                    maxBytes: 1024 * 1024,
+                }),
+            (err: unknown) => err instanceof BadRequestError && err.code === 'UNSUPPORTED_MEDIA_TYPE'
+        );
+    });
 });

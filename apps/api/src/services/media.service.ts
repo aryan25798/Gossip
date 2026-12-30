@@ -46,6 +46,10 @@ const MIME_EXTENSION_MAP: Record<string, string[]> = {
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
 };
 
+export function normalizeMimeType(raw: string): string {
+    return (raw || '').split(';')[0].trim().toLowerCase();
+}
+
 export function sanitizeFilename(rawName: string): string {
     const base = path.basename(rawName || 'file')
         .replace(/[^a-zA-Z0-9._-]/g, '_')
@@ -54,11 +58,12 @@ export function sanitizeFilename(rawName: string): string {
 }
 
 export function validateMagicBytes(buffer: Buffer, mimeType: string): boolean {
+    const normalized = normalizeMimeType(mimeType);
     if (buffer.length < 4) {
-        return mimeType === 'text/plain';
+        return normalized === 'text/plain';
     }
 
-    switch (mimeType) {
+    switch (normalized) {
         case 'image/jpeg':
             return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
         case 'image/png':
@@ -84,7 +89,8 @@ export function validateUploadMetadata(input: {
     fileSize: number;
     maxBytes: number;
 }) {
-    if (!ALLOWED_MIME_TYPES.has(input.mimeType)) {
+    const mimeType = normalizeMimeType(input.mimeType);
+    if (!ALLOWED_MIME_TYPES.has(mimeType)) {
         throw new BadRequestError(
             `Unsupported or unsafe file MIME type: ${input.mimeType}`,
             'UNSUPPORTED_MEDIA_TYPE'
@@ -104,10 +110,10 @@ export function validateUploadMetadata(input: {
 
     const safeName = sanitizeFilename(input.fileName);
     const ext = path.extname(safeName).toLowerCase();
-    const expectedExts = MIME_EXTENSION_MAP[input.mimeType] || [];
+    const expectedExts = MIME_EXTENSION_MAP[mimeType] || [];
     if (ext && expectedExts.length > 0 && !expectedExts.includes(ext)) {
         throw new BadRequestError(
-            `File extension "${ext}" does not match declared MIME type "${input.mimeType}"`,
+            `File extension "${ext}" does not match declared MIME type "${mimeType}"`,
             'MIME_EXTENSION_MISMATCH'
         );
     }
@@ -115,6 +121,7 @@ export function validateUploadMetadata(input: {
     return {
         safeName,
         resolvedExt: ext || expectedExts[0] || '.bin',
+        normalizedMimeType: mimeType,
     };
 }
 
@@ -175,14 +182,14 @@ export function createMediaService(deps: {
                 }
             }
 
-            const { safeName, resolvedExt } = validateUploadMetadata({
+            const { safeName, resolvedExt, normalizedMimeType } = validateUploadMetadata({
                 fileName: input.fileName,
                 mimeType: input.mimeType,
                 fileSize: input.buffer.length,
                 maxBytes: deps.maxUploadBytes,
             });
 
-            if (!validateMagicBytes(input.buffer, input.mimeType)) {
+            if (!validateMagicBytes(input.buffer, normalizedMimeType)) {
                 throw new BadRequestError('File signature does not match declared MIME type', 'INVALID_FILE_SIGNATURE');
             }
 
@@ -193,7 +200,7 @@ export function createMediaService(deps: {
             const { error } = await client.storage
                 .from('novachat-media')
                 .upload(objectKey, input.buffer, {
-                    contentType: input.mimeType,
+                    contentType: normalizedMimeType,
                     upsert: false,
                 });
 
@@ -207,7 +214,7 @@ export function createMediaService(deps: {
                 url: publicUrlData.publicUrl,
                 key: objectKey,
                 fileName: safeName,
-                mimeType: input.mimeType,
+                mimeType: normalizedMimeType,
                 size: input.buffer.length,
             };
         },
