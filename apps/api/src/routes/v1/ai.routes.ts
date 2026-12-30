@@ -13,7 +13,9 @@ export async function aiRoutes(
         appConfig: AppConfig;
     }
 ) {
-    const ctrl = createAiController(opts.aiService, opts.chatsRepo);
+    const ctrl = createAiController(opts.aiService, opts.chatsRepo, {
+        supabaseUrl: opts.appConfig.supabaseUrl,
+    });
     app.addHook('preHandler', opts.authenticate);
 
     app.get('/status', ctrl.status);
@@ -36,5 +38,10 @@ export async function aiRoutes(
         '/assist',
         { config: { rateLimit: { max: opts.appConfig.aiRateLimitMax, timeWindow: opts.appConfig.rateLimitWindowMs } } },
         ctrl.assist
+    );
+    app.post(
+        '/transcribe',
+        { config: { rateLimit: { max: opts.appConfig.aiRateLimitMax, timeWindow: opts.appConfig.rateLimitWindowMs } } },
+        ctrl.transcribe
     );
 }

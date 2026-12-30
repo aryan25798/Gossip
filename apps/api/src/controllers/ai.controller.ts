@@ -34,7 +34,16 @@ const AssistSchema = z.object({
     messages: z.array(AiMessageSchema).max(50).optional(),
 });
 
-export function createAiController(aiService: AiService, chatsRepo?: ChatsRepository) {
+const TranscribeSchema = z.object({
+    audioUrl: z.string().url().max(2000),
+    conversationId: z.string().uuid().optional(),
+});
+
+export function createAiController(
+    aiService: AiService,
+    chatsRepo?: ChatsRepository,
+    options: { supabaseUrl?: string } = {}
+) {
     async function resolveMessages(
         userId: string,
         conversationId?: string,
@@ -96,6 +105,29 @@ export function createAiController(aiService: AiService, chatsRepo?: ChatsReposi
                 tone: body.tone,
                 targetLanguage: body.targetLanguage,
                 messages,
+            });
+            return sendSuccess(reply, result);
+        },
+
+        async transcribe(request: FastifyRequest, reply: FastifyReply) {
+            const body = TranscribeSchema.parse(request.body);
+            if (body.conversationId && chatsRepo) {
+                const role = await chatsRepo.getParticipantRole(body.conversationId, request.user!.id);
+                if (!role) {
+                    throw new ForbiddenError('You are not a member of this conversation', 'NOT_A_MEMBER');
+                }
+            }
+            let allowedHost: string | undefined;
+            if (options.supabaseUrl) {
+                try {
+                    allowedHost = new URL(options.supabaseUrl).host;
+                } catch {
+                    allowedHost = undefined;
+                }
+            }
+            const result = await aiService.transcribeAudio({
+                audioUrl: body.audioUrl,
+                allowedHost,
             });
             return sendSuccess(reply, result);
         },

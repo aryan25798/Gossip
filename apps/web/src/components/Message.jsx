@@ -18,8 +18,12 @@ import {
     AlertCircle,
     CheckSquare,
     Square,
+    Languages,
+    X,
+    Loader2,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { assistWithAi } from '../services/AIAgentService';
 import { cn } from '../lib/utils';
 import { format } from 'date-fns';
 import { GEMINI_BOT_ID } from '../constants';
@@ -57,6 +61,29 @@ const Message = memo(
         const [isEditing, setIsEditing] = useState(false);
         const [editDraft, setEditDraft] = useState(message.text || '');
         const [savingEdit, setSavingEdit] = useState(false);
+        const [translation, setTranslation] = useState(null);
+        const [translating, setTranslating] = useState(false);
+        const [targetLang, setTargetLang] = useState('English');
+
+        const handleTranslate = async (lang = targetLang) => {
+            if (!message.text || translating) return;
+            setShowMenu(false);
+            setTranslating(true);
+            try {
+                const translated = await assistWithAi({
+                    mode: 'translate',
+                    text: message.text,
+                    targetLanguage: lang,
+                    conversationId: message.conversationId || chat?.id,
+                });
+                setTargetLang(lang);
+                setTranslation(translated);
+            } catch (err) {
+                toast.error(err?.message || 'Translation unavailable');
+            } finally {
+                setTranslating(false);
+            }
+        };
 
         const effectiveStatus = currentStatus || message.status;
         const isRead = effectiveStatus === 'read' || message.read;
@@ -295,6 +322,15 @@ const Message = memo(
                                         <button type="button" onClick={handleCopy} className="w-full text-left px-3.5 py-2 hover:bg-surface-elevated flex items-center gap-2.5 text-[13px] text-text-1 font-medium">
                                             <Copy className="text-text-2 w-3.5 h-3.5" /> Copy
                                         </button>
+                                        {!message.isSoftDeleted && message.type === 'text' && message.text && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleTranslate(targetLang)}
+                                                className="w-full text-left px-3.5 py-2 hover:bg-surface-elevated flex items-center gap-2.5 text-[13px] text-text-1 font-medium"
+                                            >
+                                                <Languages className="text-text-2 w-3.5 h-3.5" /> Translate
+                                            </button>
+                                        )}
                                         {(message.mediaUrl || message.fileUrl || message.imageUrl || message.videoUrl) && (
                                             <button type="button" onClick={handleDownload} className="w-full text-left px-3.5 py-2 hover:bg-surface-elevated flex items-center gap-2.5 text-[13px] text-text-1 font-medium">
                                                 <Download className="text-text-2 w-3.5 h-3.5" /> Download
@@ -388,6 +424,54 @@ const Message = memo(
                                     onCancelUpload={onCancelUpload}
                                     searchQuery={searchQuery}
                                 />
+                            )}
+
+                            {(translating || translation) && !message.isSoftDeleted && (
+                                <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className={cn(
+                                        'mt-1.5 px-2.5 py-2 rounded-xl border text-xs space-y-1.5',
+                                        isOwn
+                                            ? 'bg-black/15 border-white/25 text-white'
+                                            : 'bg-surface border-border text-text-1'
+                                    )}
+                                >
+                                    <div className="flex items-center justify-between gap-2 text-[10px] opacity-85">
+                                        <span className="inline-flex items-center gap-1 font-semibold">
+                                            <Languages className="w-3 h-3" />
+                                            {translating ? 'Translating...' : targetLang}
+                                        </span>
+                                        <div className="flex items-center gap-1.5">
+                                            <select
+                                                aria-label="Translation language"
+                                                value={targetLang}
+                                                disabled={translating}
+                                                onChange={(e) => handleTranslate(e.target.value)}
+                                                className="bg-transparent border border-current/25 rounded px-1 py-0.5 text-[10px] focus:outline-none"
+                                            >
+                                                {['English', 'Hindi', 'Spanish', 'French', 'German'].map((l) => (
+                                                    <option key={l} value={l} className="text-slate-900">{l}</option>
+                                                ))}
+                                            </select>
+                                            <button
+                                                type="button"
+                                                aria-label="Dismiss translation"
+                                                onClick={() => setTranslation(null)}
+                                                className="hover:opacity-75"
+                                            >
+                                                <X className="w-3 h-3" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                    {translating ? (
+                                        <div className="flex items-center gap-1.5 opacity-80">
+                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                            <span>Working...</span>
+                                        </div>
+                                    ) : (
+                                        <p className="leading-relaxed whitespace-pre-wrap break-words">{translation}</p>
+                                    )}
+                                </div>
                             )}
 
                             {/* Timestamp, Pin/Star indicators & Status */}

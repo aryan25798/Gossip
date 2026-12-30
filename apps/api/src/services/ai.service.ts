@@ -246,6 +246,108 @@ export function createAiService({ config, fetchFn = fetch }: GeminiDependencies)
                 model: config.geminiModel,
             };
         },
+
+        async transcribeAudio(input: { audioUrl: string; allowedHost?: string }) {
+            const apiKey = assertConfigured();
+
+            let parsed: URL;
+            try {
+                parsed = new URL(input.audioUrl);
+            } catch {
+                throw new BadRequestError('Invalid audio URL', 'INVALID_AUDIO_URL');
+            }
+            if (parsed.protocol !== 'https:') {
+                throw new BadRequestError('Audio URL must use HTTPS', 'UNTRUSTED_AUDIO_URL');
+            }
+            if (input.allowedHost && parsed.host !== input.allowedHost) {
+                throw new BadRequestError(
+                    'Audio transcription is restricted to trusted storage URLs',
+                    'UNTRUSTED_AUDIO_URL'
+                );
+            }
+
+            let audioResp: Response;
+            try {
+                audioResp = await fetchFn(parsed.toString(), {
+                    method: 'GET',
+                    signal: AbortSignal.timeout(15_000),
+                });
+            } catch (err) {
+                const msg = err instanceof Error ? err.message : 'Network error';
+                throw new ServiceUnavailableError(`Failed to fetch audio: ${msg}`, 'AUDIO_FETCH_FAILED');
+            }
+
+            if (!audioResp.ok) {
+                throw new BadRequestError(`Unable to download audio (HTTP ${audioResp.status})`, 'AUDIO_FETCH_FAILED');
+            }
+
+            const MAX_BYTES = 10 * 1024 * 1024;
+            const buf = Buffer.from(await audioResp.arrayBuffer());
+            if (buf.byteLength === 0) {
+                throw new BadRequestError('Audio file is empty', 'EMPTY_AUDIO');
+            }
+            if (buf.byteLength > MAX_BYTES) {
+                throw new BadRequestError('Audio file exceeds 10 MB transcription limit', 'AUDIO_TOO_LARGE');
+            }
+
+            const rawMime = (audioResp.headers.get('content-type') || 'audio/webm').split(';')[0].trim().toLowerCase();
+            const mimeType = rawMime === 'video/webm' ? 'audio/webm' : rawMime.startsWith('audio/') ? rawMime : 'audio/webm';
+
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+                config.geminiModel
+            )}:generateContent`;
+
+            let geminiResp: Response;
+            try {
+                geminiResp = await fetchFn(endpoint, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-goog-api-key': apiKey,
+                    },
+                    body: JSON.stringify({
+                        contents: [
+                            {
+                                role: 'user',
+                                parts: [
+                                    {
+                                        text: 'Transcribe the spoken words accurately in the original language. Return only the clean transcript text without commentary.',
+                                    },
+                                    {
+                                        inline_data: {
+                                            mime_type: mimeType,
+                                            data: buf.toString('base64'),
+                                        },
+                                    },
+                                ],
+                            },
+                        ],
+                        generationConfig: {
+                            temperature: 0.1,
+                            maxOutputTokens: 1024,
+                        },
+                    }),
+                    signal: AbortSignal.timeout(25_000),
+                });
+            } catch (err) {
+                const msg = err instanceof Error ? err.message : 'Network failure';
+                throw new ServiceUnavailableError(`Failed to reach Gemini API: ${msg}`, 'AI_UPSTREAM_UNREACHABLE');
+            }
+
+            const data = (await geminiResp.json().catch(() => ({}))) as GeminiApiResponse;
+            if (!geminiResp.ok) {
+                throw new ServiceUnavailableError(
+                    data?.error?.message || `Gemini API returned status ${geminiResp.status}`,
+                    'AI_UPSTREAM_ERROR'
+                );
+            }
+
+            const transcript = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim() || '';
+            return {
+                transcript,
+                model: config.geminiModel,
+            };
+        },
     };
 }
 

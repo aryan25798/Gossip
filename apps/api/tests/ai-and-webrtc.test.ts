@@ -221,4 +221,54 @@ describe('AI (Gemini) and WebRTC API integration', () => {
             await meteredApp.close();
         }
     });
+
+    it('transcribes trusted audio URLs via Gemini and blocks untrusted SSRF hosts', async () => {
+        const app = await buildApp({
+            config: parseEnv({
+                NODE_ENV: 'test',
+                SUPABASE_URL: 'https://example.supabase.co',
+                SUPABASE_SERVICE_ROLE_KEY: 'test-key',
+                GEMINI_API_KEY: 'configured-gemini-key',
+            }),
+            supabase: createTestSupabase(STANDARD_USER),
+            fetchFn: async (input) => {
+                const url = String(input);
+                if (url.includes('example.supabase.co/storage')) {
+                    return new Response(new Uint8Array([1, 2, 3, 4]), {
+                        status: 200,
+                        headers: { 'Content-Type': 'audio/webm' },
+                    });
+                }
+                return new Response(
+                    JSON.stringify({
+                        candidates: [{ content: { parts: [{ text: 'Hello from voice note' }] } }],
+                    }),
+                    { status: 200, headers: { 'Content-Type': 'application/json' } }
+                );
+            },
+            enableWebSocket: false,
+        });
+
+        try {
+            const ssrfBlocked = await app.inject({
+                method: 'POST',
+                url: '/api/v1/ai/transcribe',
+                headers: { authorization: 'Bearer valid-user-token' },
+                payload: { audioUrl: 'https://evil.example.net/secret.webm' },
+            });
+            assert.equal(ssrfBlocked.statusCode, 400);
+            assert.equal(ssrfBlocked.json().error.code, 'UNTRUSTED_AUDIO_URL');
+
+            const okRes = await app.inject({
+                method: 'POST',
+                url: '/api/v1/ai/transcribe',
+                headers: { authorization: 'Bearer valid-user-token' },
+                payload: { audioUrl: 'https://example.supabase.co/storage/v1/object/public/novachat-media/note.webm' },
+            });
+            assert.equal(okRes.statusCode, 200);
+            assert.equal(okRes.json().data.transcript, 'Hello from voice note');
+        } finally {
+            await app.close();
+        }
+    });
 });

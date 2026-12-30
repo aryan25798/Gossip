@@ -1,6 +1,8 @@
 import React from "react";
 import { cn } from "../../lib/utils";
-import { CheckCheck as BsCheckAll, Check as BsCheck, Download as FaDownload, FileText as FaFileAlt, Play as FaPlay } from "lucide-react";
+import { CheckCheck as BsCheckAll, Check as BsCheck, Download as FaDownload, FileText as FaFileAlt, Play as FaPlay, Captions, Loader2 } from "lucide-react";
+import toast from "react-hot-toast";
+import { transcribeAudio } from "../../services/AIAgentService";
 import { VideoPlayer } from "../ui/VideoPlayer";
 import { PollCard } from "./PollCard";
 import { downloadMedia } from "../../utils/downloadHelper";
@@ -112,6 +114,29 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload, s
     const [imgError, setImgError] = React.useState(false);
     const [imgLoaded, setImgLoaded] = React.useState(() => Boolean(loadedImageUrls.has(cachedSyncUrl) || loadedImageUrls.has(mediaUrl)));
     const [measuredDims, setMeasuredDims] = React.useState(() => imageDimensionsCache.get(mediaUrl) || null);
+    const [transcript, setTranscript] = React.useState(null);
+    const [showTranscript, setShowTranscript] = React.useState(false);
+    const [transcribing, setTranscribing] = React.useState(false);
+
+    const handleTranscribe = async (e) => {
+        e.stopPropagation();
+        if (transcript !== null) {
+            setShowTranscript((v) => !v);
+            return;
+        }
+        const sourceUrl = mediaUrl || resolvedUrl;
+        if (!sourceUrl || transcribing) return;
+        setTranscribing(true);
+        try {
+            const text = await transcribeAudio(sourceUrl, message.conversationId);
+            setTranscript(text || 'No speech detected.');
+            setShowTranscript(true);
+        } catch (err) {
+            toast.error(err?.message || 'Unable to transcribe voice note');
+        } finally {
+            setTranscribing(false);
+        }
+    };
 
     // 🧠 SMART TYPE DETECTION (Memoized)
     const displayType = React.useMemo(() => {
@@ -287,8 +312,30 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload, s
 
             {/* AUDIO */}
             {displayType === 'audio' && (mediaUrl || resolvedUrl) && (
-                <div className="flex items-center gap-2 min-w-[200px] p-2 bg-black/5 dark:bg-black/10 rounded-lg my-1">
+                <div className="flex flex-col gap-1.5 min-w-[210px] p-2 bg-black/5 dark:bg-black/10 rounded-lg my-1">
                     <audio controls src={resolvedUrl || mediaUrl} className="w-full h-8" />
+                    <div className="flex items-center justify-end">
+                        <button
+                            type="button"
+                            onClick={handleTranscribe}
+                            disabled={transcribing}
+                            className={cn(
+                                "inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-full transition-colors disabled:opacity-50",
+                                _isOwn ? "bg-white/15 text-white hover:bg-white/25" : "bg-surface text-text-2 hover:text-primary"
+                            )}
+                        >
+                            {transcribing ? <Loader2 size={11} className="animate-spin" /> : <Captions size={11} />}
+                            <span>{transcribing ? 'Transcribing...' : transcript !== null ? (showTranscript ? 'Hide transcript' : 'Show transcript') : 'Transcribe'}</span>
+                        </button>
+                    </div>
+                    {showTranscript && transcript && (
+                        <p className={cn(
+                            "text-xs leading-relaxed px-2 py-1.5 rounded-lg border break-words",
+                            _isOwn ? "bg-black/15 border-white/20 text-white/95" : "bg-surface border-border text-text-1"
+                        )}>
+                            {transcript}
+                        </p>
+                    )}
                 </div>
             )}
 

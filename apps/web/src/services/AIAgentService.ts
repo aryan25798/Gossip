@@ -172,3 +172,28 @@ export async function assistWithAi(params: AiAssistParams): Promise<string> {
         throw err;
     }
 }
+
+export async function transcribeAudio(audioUrl: string, conversationId?: string): Promise<string> {
+    if (!audioUrl) {
+        throw new Error('Audio URL is required.');
+    }
+    if (!isApiConfigured) {
+        throw new AiUnconfiguredError('Voice transcription requires the Gossip backend API.');
+    }
+
+    try {
+        const res = await apiRequest<{ transcript: string }>('/ai/transcribe', {
+            method: 'POST',
+            body: {
+                audioUrl,
+                conversationId: conversationId || undefined,
+            },
+        });
+        return res.transcript || '';
+    } catch (err) {
+        if (err instanceof ApiClientError && (err.code === 'AI_UNCONFIGURED' || err.status === 503)) {
+            throw new AiUnconfiguredError('Voice transcription is currently unavailable.');
+        }
+        throw err;
+    }
+}
