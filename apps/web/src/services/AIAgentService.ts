@@ -1,4 +1,4 @@
-import { apiRequest, ApiClientError, isApiConfigured } from '../lib/apiClient';
+import { API_BASE_URL, apiRequest, ApiClientError, isApiConfigured } from '../lib/apiClient';
 import { supabase } from '../supabase';
 
 export type AiProviderId = 'openai' | 'gemini';
@@ -190,11 +190,10 @@ export async function streamAiChat(
         throw new AiUnconfiguredError('AI assistant is currently unavailable.');
     }
 
-    const baseUrl = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
     const { data: { session } } = await supabase.auth.getSession();
     const token = session?.access_token;
 
-    const response = await fetch(`${baseUrl}/api/v1/ai/chat/stream`, {
+    const response = await fetch(`${API_BASE_URL}/ai/chat/stream`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -393,11 +392,10 @@ export async function streamAiConversationMessage(
         throw new AiUnconfiguredError('AI assistant is currently unavailable.');
     }
 
-    const baseUrl = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
     const { data: { session } } = await supabase.auth.getSession();
     const token = session?.access_token;
 
-    const response = await fetch(`${baseUrl}/api/v1/ai/conversations/${conversationId}/messages/stream`, {
+    const response = await fetch(`${API_BASE_URL}/ai/conversations/${conversationId}/messages/stream`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
