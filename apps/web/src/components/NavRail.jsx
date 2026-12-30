@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { MessageCircle, Disc, Phone, Users, Settings, Sun, Moon, Bell } from "lucide-react";
+import { MessageCircle, Disc, Phone, Users, Bot, Settings, Sun, Moon, Bell } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Avatar } from "./ui/Avatar";
 import { GossipLogo } from "./ui/LiquidIcon";
@@ -23,6 +23,7 @@ const NavRail = () => {
         { icon: Disc, label: "Status", path: "/status" },
         { icon: Phone, label: "Calls", path: "/calls" },
         { icon: Users, label: "Contacts", path: "/contacts" },
+        { icon: Bot, label: "Gossip AI", path: "/ai" },
     ];
 
     return (

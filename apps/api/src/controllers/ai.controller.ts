@@ -289,6 +289,91 @@ export function createAiController(
             return sendSuccess(reply, { deleted: true, id });
         },
 
+        async streamConversationMessage(request: FastifyRequest, reply: FastifyReply) {
+            const { id } = ConvParamSchema.parse(request.params);
+            const body = ChatPromptSchema.parse(request.body);
+            const requestId = uuidv4();
+            const abort = new AbortController();
+            request.raw.on('close', () => abort.abort());
+
+            reply.raw.writeHead(200, {
+                'Content-Type': 'text/event-stream; charset=utf-8',
+                'Cache-Control': 'no-cache, no-transform',
+                Connection: 'keep-alive',
+                ...(request.headers.origin ? { 'Access-Control-Allow-Origin': String(request.headers.origin) } : {}),
+            });
+
+            writeSseEvent(reply, {
+                type: 'request_started',
+                requestId,
+                provider: body.provider && body.provider !== 'auto' ? body.provider : 'openai',
+                model: body.model || '',
+            });
+
+            try {
+                const existing = await aiService.getConversationMessages(request.user!.id, id);
+                const history = existing
+                    .filter((m) => m.role === 'user' || m.role === 'assistant')
+                    .slice(-16)
+                    .map((m) => ({
+                        senderName: m.role === 'assistant' ? 'Gossip AI' : 'User',
+                        text: m.content,
+                    }));
+
+                await aiService.appendMessage({
+                    conversationId: id,
+                    userId: request.user!.id,
+                    role: 'user',
+                    content: body.prompt,
+                });
+
+                const res = await aiService.streamChat(
+                    {
+                        userId: request.user!.id,
+                        prompt: body.prompt,
+                        history: history.length ? history : body.history,
+                        provider: body.provider,
+                        model: body.model,
+                        signal: abort.signal,
+                    },
+                    (ev) => {
+                        if (!abort.signal.aborted) writeSseEvent(reply, ev);
+                    }
+                );
+
+                const saved = await aiService.appendMessage({
+                    conversationId: id,
+                    userId: request.user!.id,
+                    role: 'assistant',
+                    content: res.text,
+                    provider: res.provider,
+                    model: res.model,
+                    usage: res.usage ? { ...res.usage } : null,
+                });
+
+                if (!abort.signal.aborted) {
+                    writeSseEvent(reply, {
+                        type: 'completed',
+                        content: res.text,
+                        provider: res.provider,
+                        model: res.model,
+                        fallbackUsed: res.fallbackUsed,
+                        messageId: saved?.id,
+                    });
+                }
+            } catch (err) {
+                if (abort.signal.aborted) {
+                    writeSseEvent(reply, { type: 'cancelled' });
+                } else {
+                    const code = (err as { code?: string })?.code || 'AI_UPSTREAM_ERROR';
+                    const message = err instanceof Error ? err.message : 'Streaming failed.';
+                    writeSseEvent(reply, { type: 'failed', code, message });
+                }
+            } finally {
+                reply.raw.end();
+            }
+        },
+
         async setFeedback(request: FastifyRequest, reply: FastifyReply) {
             const { messageId } = MsgParamSchema.parse(request.params);
             const { feedback } = FeedbackSchema.parse(request.body);

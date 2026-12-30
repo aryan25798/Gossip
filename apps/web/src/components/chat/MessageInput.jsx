@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Smile, Paperclip, Mic, Send, X, Trash2, Square, BarChart3 } from "lucide-react";
+import { Smile, Paperclip, Mic, Send, X, Trash2, Square, BarChart3, Wand2, Undo2, Loader2 } from "lucide-react";
 import { PollCreatorModal } from "./PollCreatorModal";
+import { assistWithAi } from "../../services/AIAgentService";
 import { motion, AnimatePresence } from "framer-motion";
 import toast from "react-hot-toast";
 import { Button } from "../ui/Button";
@@ -52,6 +53,46 @@ export function MessageInput({
     const [isSending, setIsSending] = useState(false);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
     const [showPollModal, setShowPollModal] = useState(false);
+    const [showAiMenu, setShowAiMenu] = useState(false);
+    const [aiWorking, setAiWorking] = useState(false);
+    const [previousDraft, setPreviousDraft] = useState(null);
+
+    const handleComposerAi = async (mode, opts = {}) => {
+        if (aiWorking) return;
+        const current = text.trim();
+        if (mode !== 'draft_reply' && !current) {
+            toast.error('Type a draft first to improve or translate it.');
+            return;
+        }
+        setShowAiMenu(false);
+        setAiWorking(true);
+        try {
+            const recentMsgs = mode === 'draft_reply'
+                ? (messages || []).slice(-10).map((m) => ({
+                      senderName: m.senderName || (m.senderId === (currentUser?.id || currentUser?.uid) ? 'You' : otherUser?.displayName || 'Contact'),
+                      text: m.text || '',
+                  }))
+                : undefined;
+            const result = await assistWithAi({
+                mode,
+                text: mode === 'draft_reply' ? undefined : current,
+                tone: opts.tone,
+                targetLanguage: opts.targetLanguage,
+                conversationId: chat?.id,
+                messages: recentMsgs,
+            });
+            if (result) {
+                setPreviousDraft(text);
+                setText(result.trim());
+                inputRef?.current?.focus?.();
+                toast.success('AI draft ready — review before sending');
+            }
+        } catch (err) {
+            toast.error(err?.message || 'AI rewrite unavailable');
+        } finally {
+            setAiWorking(false);
+        }
+    };
     const [isRecording, setIsRecording] = useState(false);
     const [recordingSec, setRecordingSec] = useState(0);
 
@@ -449,6 +490,36 @@ export function MessageInput({
                                     </div>
                                 </label>
                                 {chat?.id && (
+                                    <div className="relative">
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            title="AI Compose"
+                                            aria-label="AI Compose"
+                                            disabled={aiWorking}
+                                            onClick={() => setShowAiMenu((v) => !v)}
+                                            className="rounded-xl text-text-2 hover:text-primary transition-colors min-w-[36px] min-h-[36px] w-9 h-9 md:w-10 md:h-10 flex items-center justify-center"
+                                        >
+                                            {aiWorking ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-[17px] h-[17px]" />}
+                                        </Button>
+                                        {showAiMenu && (
+                                            <>
+                                                <div className="fixed inset-0 z-40" onClick={() => setShowAiMenu(false)} />
+                                                <div className="absolute bottom-12 left-0 w-48 bg-surface border border-border rounded-2xl shadow-lg p-1.5 z-50 text-xs">
+                                                    <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-text-2">AI Draft Helper</p>
+                                                    <button type="button" onClick={() => handleComposerAi('rewrite')} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-elevated text-text-1">Improve writing</button>
+                                                    <button type="button" onClick={() => handleComposerAi('tone', { tone: 'professional' })} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-elevated text-text-1">Professional tone</button>
+                                                    <button type="button" onClick={() => handleComposerAi('tone', { tone: 'friendly' })} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-elevated text-text-1">Friendly tone</button>
+                                                    <button type="button" onClick={() => handleComposerAi('tone', { tone: 'concise' })} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-elevated text-text-1">Make shorter</button>
+                                                    <button type="button" onClick={() => handleComposerAi('translate', { targetLanguage: 'English' })} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-elevated text-text-1">Translate to English</button>
+                                                    <button type="button" onClick={() => handleComposerAi('draft_reply', { tone: 'friendly' })} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-elevated text-primary font-medium">Draft reply</button>
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+                                {chat?.id && (
                                     <Button
                                         type="button"
                                         variant="ghost"
@@ -464,6 +535,31 @@ export function MessageInput({
                             </div>
 
                             <form className="flex-1 flex flex-col gap-1 relative mb-0.5 min-w-0" onSubmit={onSubmit}>
+                                {previousDraft !== null && (
+                                    <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-primary/10 text-primary text-[11px] mb-0.5">
+                                        <span>AI draft applied · Review before sending</span>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setText(previousDraft);
+                                                    setPreviousDraft(null);
+                                                }}
+                                                className="inline-flex items-center gap-1 font-semibold hover:underline"
+                                            >
+                                                <Undo2 size={11} /> Undo
+                                            </button>
+                                            <button
+                                                type="button"
+                                                aria-label="Keep AI draft"
+                                                onClick={() => setPreviousDraft(null)}
+                                                className="hover:opacity-70"
+                                            >
+                                                <X size={11} />
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                                 {replyTo && (
                                     <motion.div
                                         initial={{ opacity: 0, y: 8 }}

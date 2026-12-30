@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { summarizeChat, AiUnconfiguredError } from '../services/AIAgentService';
+import { summarizeChat, assistWithAi, AiUnconfiguredError } from '../services/AIAgentService';
 import { X as FaTimes, Bell as FaBell, BellOff as FaBellSlash, Trash2 as FaTrash, ChevronRight as FaChevronRight, Star as FaStar, Shield as FaShieldAlt, FileText as FaFileAlt, ExternalLink as FaExternalLinkAlt, Mail as FaEnvelope, Ban as FaBan, ArrowLeft as FaArrowLeft, Phone as FaPhone, UserMinus as FaUserMinus, UserPlus as FaUserPlus, UserCog as FaUserClock, UserCheck as FaUserCheck, LogOut as FaSignOutAlt, Search as FaSearch, Timer } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../supabase';
@@ -168,12 +168,16 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
         };
     }, [chat?.id, isOpen]);
 
-    const handleSummarize = async () => {
+    const handleSummarize = async (mode = 'summary') => {
         if (allMessages.length === 0) return;
         setIsSummarizing(true);
         setSummaryError('');
         try {
-            const result = await summarizeChat(allMessages);
+            const scoped = allMessages.slice(0, 30).reverse();
+            const result =
+                mode === 'action_items'
+                    ? await assistWithAi({ mode: 'action_items', conversationId: chat?.id, messages: scoped })
+                    : await summarizeChat(scoped);
             setSummary(result);
         } catch (err) {
             if (err instanceof AiUnconfiguredError || err?.code === 'AI_UNCONFIGURED') {
@@ -511,15 +515,25 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                             <div className="h-px bg-border/30 my-3" />
 
                                             <div>
-                                                <div className="flex justify-between items-center mb-1">
+                                                <div className="flex flex-wrap justify-between items-center gap-2 mb-1">
                                                     <h4 className="text-[13px] font-medium text-text-2">About</h4>
                                                     {!isSummarizing && allMessages.length > 0 && (
-                                                        <button
-                                                            onClick={handleSummarize}
-                                                            className="text-[10px] text-primary hover:underline font-bold uppercase tracking-wider"
-                                                        >
-                                                            {summary ? 'Re-analyze' : 'AI Summary'}
-                                                        </button>
+                                                        <div className="flex items-center gap-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleSummarize('summary')}
+                                                                className="text-[10px] text-primary hover:underline font-bold uppercase tracking-wider"
+                                                            >
+                                                                {summary ? 'Re-summarize' : `Summarize (${Math.min(allMessages.length, 30)})`}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleSummarize('action_items')}
+                                                                className="text-[10px] text-text-2 hover:text-primary hover:underline font-semibold uppercase tracking-wider"
+                                                            >
+                                                                Action items
+                                                            </button>
+                                                        </div>
                                                     )}
                                                 </div>
 

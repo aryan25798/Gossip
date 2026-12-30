@@ -13,7 +13,7 @@ const MainLayout = () => {
     const isTablet = useMediaQuery("(min-width: 768px) and (max-width: 1024px)");
     const isDesktop = useMediaQuery("(min-width: 1025px)");
 
-    const isChatActive = location.pathname.startsWith("/c/") || location.pathname.startsWith("/chat/");
+    const isChatActive = location.pathname.startsWith("/c/") || location.pathname.startsWith("/chat/") || location.pathname.startsWith("/ai");
     const isRoot = location.pathname === "/";
 
     const showSidebar = !isMobile || isRoot;
@@ -21,11 +21,6 @@ const MainLayout = () => {
 
     return (
         <div className="flex h-[100dvh] w-full overflow-hidden bg-background text-text-1 font-sans antialiased selection:bg-primary/20 relative">
-            {/* Subtle HyperOS/ColorOS ambient liquid glow */}
-            <div className="pointer-events-none fixed inset-0 overflow-hidden -z-10">
-                <div className="absolute -top-32 left-1/4 h-96 w-96 rounded-full bg-teal-400/10 dark:bg-teal-500/10 blur-3xl" />
-                <div className="absolute -bottom-32 right-1/4 h-96 w-96 rounded-full bg-blue-500/10 dark:bg-indigo-500/10 blur-3xl" />
-            </div>
 
             {/* Nav Rail - Tablet & Desktop */}
             {!isMobile && <NavRail />}

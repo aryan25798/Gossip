@@ -11,7 +11,7 @@ import { useChat } from "../contexts/ChatContext";
 import { UserPlus as IoPersonAdd } from "lucide-react";
 import { Virtuoso } from "react-virtuoso";
 import { cn } from "../lib/utils";
-import { MessageSquare, Archive } from "lucide-react";
+import { MessageSquare, Archive, Bot } from "lucide-react";
 
 const SearchAction = React.memo(({ userId }) => {
     const { getFriendStatus, sendRequest } = useFriend();
@@ -223,7 +223,9 @@ const ChatList = React.memo(({ searchTerm, showArchived = false }) => {
         const uniquePeopleResults = showArchived ? [] : searchResults.filter(u => !directPeerIds.has(u.id));
         const chatLookup = new Map(chats.map(c => [c.id, c]));
 
+        const trimmedQ = (searchTerm || '').trim();
         const combinedResults = [
+            ...(trimmedQ.length >= 2 ? [{ type: 'ask_ai', query: trimmedQ }] : []),
             ...(filteredChats.length > 0 ? [{ type: 'header', label: showArchived ? 'Archived Chats' : 'Chats' }, ...filteredChats] : []),
             ...(uniquePeopleResults.length > 0 ? [{ type: 'header', label: 'People' }, ...uniquePeopleResults.map(u => ({ ...u, _itemType: 'person' }))] : []),
             ...(!showArchived && messageResults.length > 0 ? [{ type: 'header', label: 'Messages' }, ...messageResults.map(m => ({ ...m, _itemType: 'message' }))] : []),
@@ -238,6 +240,7 @@ const ChatList = React.memo(({ searchTerm, showArchived = false }) => {
                     initialItemCount={Math.min(combinedResults.length, 12)}
                     endReached={loadMoreSearchResults}
                     computeItemKey={(index, item) => {
+                        if (item.type === 'ask_ai') return 'ask-gossip-ai';
                         if (item.type === 'header') return `header-${item.label}`;
                         if (item._itemType === 'message') return `msg-${item.id || index}`;
                         if (item._itemType === 'person') return `person-${item.id}`;
@@ -245,9 +248,29 @@ const ChatList = React.memo(({ searchTerm, showArchived = false }) => {
                     }}
                     increaseViewportBy={300}
                     defaultItemHeight={72}
-                    className="custom-scrollbar"
+                    className="flex-1 custom-scrollbar"
                     itemContent={(index, item) => {
                         if (!item) return null;
+
+                        if (item.type === 'ask_ai') {
+                            return (
+                                <button
+                                    type="button"
+                                    onClick={() => navigate(`/ai?q=${encodeURIComponent(item.query)}`)}
+                                    className="w-full text-left flex items-center gap-3 px-4 py-3 bg-primary/5 hover:bg-primary/10 transition-colors border-b border-border/40"
+                                >
+                                    <div className="w-9 h-9 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+                                        <Bot className="w-4 h-4" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-xs font-semibold text-primary truncate">Ask Gossip AI</p>
+                                        <p className="text-[11px] text-text-2 truncate">
+                                            &ldquo;{item.query}&rdquo; · Only this question is shared
+                                        </p>
+                                    </div>
+                                </button>
+                            );
+                        }
 
                         if (item.type === 'header') {
                             return (
@@ -342,7 +365,24 @@ const ChatList = React.memo(({ searchTerm, showArchived = false }) => {
     }
 
     return (
-        <div style={{ flex: '1 1 auto', minHeight: "300px", height: '100%' }} className="h-full w-full relative overflow-hidden">
+        <div style={{ flex: '1 1 auto', minHeight: "300px", height: '100%' }} className="h-full w-full relative overflow-hidden flex flex-col">
+            {!showArchived && (
+                <Link
+                    to="/ai"
+                    className="mx-2 mt-1 mb-0.5 flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-surface-elevated transition-colors border border-transparent hover:border-border/50 shrink-0"
+                >
+                    <div className="w-11 h-11 rounded-full bg-primary/12 text-primary flex items-center justify-center shrink-0">
+                        <Bot className="w-5 h-5" strokeWidth={1.8} />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                            <span className="font-semibold text-[14.5px] text-text-1 truncate">Gossip AI</span>
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-semibold bg-surface-elevated text-text-2 border border-border">AI</span>
+                        </div>
+                        <p className="text-[12.5px] text-text-2 truncate">Ask anything, translate, or draft replies</p>
+                    </div>
+                </Link>
+            )}
             <Virtuoso
                 data={sourceChats}
                 useWindowScroll={false}
@@ -367,7 +407,7 @@ const ChatList = React.memo(({ searchTerm, showArchived = false }) => {
                     Header: () => <div className="h-2" />,
                     Footer: () => <div className="h-4" />,
                 }}
-                className="custom-scrollbar"
+                className="flex-1 custom-scrollbar"
             />
         </div>
     );

@@ -41,6 +41,7 @@ export async function aiRoutes(
     app.post('/conversations', ctrl.createConversation);
     app.get('/conversations/:id', ctrl.getConversation);
     app.delete('/conversations/:id', ctrl.deleteConversation);
+    app.post('/conversations/:id/messages/stream', aiLimit, ctrl.streamConversationMessage);
     app.patch('/messages/:messageId/feedback', ctrl.setFeedback);
 
     // Encrypted BYOK Credentials

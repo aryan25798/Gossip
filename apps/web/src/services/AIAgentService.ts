@@ -304,3 +304,178 @@ export async function transcribeAudio(
         throw err;
     }
 }
+
+export interface AiConversationSummary {
+    id: string;
+    title: string;
+    preferredProvider: AiProviderPreference;
+    preferredModel: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+export interface AiMessageRecord {
+    id: string;
+    conversationId: string;
+    role: 'user' | 'assistant' | 'tool';
+    content: string;
+    provider?: AiProviderId | null;
+    model?: string | null;
+    feedback?: 'up' | 'down' | null;
+    createdAt: string;
+}
+
+export interface AiMemoryItem {
+    id: string;
+    key: string;
+    value: string;
+    enabled: boolean;
+    updatedAt: string;
+}
+
+export interface UserAiCredentialSummary {
+    provider: AiProviderId;
+    configured: boolean;
+    maskedKey: string | null;
+    isEnabled: boolean;
+    updatedAt: string | null;
+}
+
+export async function listAiConversations(): Promise<AiConversationSummary[]> {
+    if (!isApiConfigured) return [];
+    const res = await apiRequest<{ conversations: AiConversationSummary[] }>('/ai/conversations');
+    return res.conversations || [];
+}
+
+export async function createAiConversation(input: {
+    title?: string;
+    preferredProvider?: AiProviderPreference;
+    preferredModel?: string | null;
+}): Promise<AiConversationSummary> {
+    const res = await apiRequest<{ conversation: AiConversationSummary }>('/ai/conversations', {
+        method: 'POST',
+        body: input,
+    });
+    return res.conversation;
+}
+
+export async function getAiConversationMessages(id: string): Promise<AiMessageRecord[]> {
+    if (!isApiConfigured || !id) return [];
+    const res = await apiRequest<{ messages: AiMessageRecord[] }>(`/ai/conversations/${id}`);
+    return res.messages || [];
+}
+
+export async function deleteAiConversation(id: string): Promise<void> {
+    if (!isApiConfigured || !id) return;
+    await apiRequest(`/ai/conversations/${id}`, { method: 'DELETE' });
+}
+
+export async function setAiMessageFeedback(messageId: string, feedback: 'up' | 'down' | null): Promise<void> {
+    if (!isApiConfigured || !messageId) return;
+    await apiRequest(`/ai/messages/${messageId}/feedback`, {
+        method: 'PATCH',
+        body: { feedback },
+    });
+}
+
+export async function streamAiConversationMessage(
+    conversationId: string,
+    params: {
+        prompt: string;
+        history?: InputMessageLike[];
+        provider?: AiProviderPreference;
+        model?: string;
+        signal?: AbortSignal;
+    },
+    onEvent: (event: AiStreamEvent & { messageId?: string }) => void
+): Promise<void> {
+    if (!isApiConfigured) {
+        throw new AiUnconfiguredError('AI assistant is currently unavailable.');
+    }
+
+    const baseUrl = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+    const { data: { session } } = await supabase.auth.getSession();
+    const token = session?.access_token;
+
+    const response = await fetch(`${baseUrl}/api/v1/ai/conversations/${conversationId}/messages/stream`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+            prompt: params.prompt.trim(),
+            history: normalizeMessages(params.history || []),
+            provider: params.provider,
+            model: params.model,
+        }),
+        signal: params.signal,
+    });
+
+    if (!response.ok || !response.body) {
+        throw new Error(`AI streaming failed (HTTP ${response.status})`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            try {
+                const event = JSON.parse(trimmed.slice(5).trim()) as AiStreamEvent & { messageId?: string };
+                onEvent(event);
+            } catch {
+                // Ignore partial frames
+            }
+        }
+    }
+}
+
+export async function listAiCredentials(): Promise<UserAiCredentialSummary[]> {
+    if (!isApiConfigured) return [];
+    const res = await apiRequest<{ credentials: UserAiCredentialSummary[] }>('/ai/credentials');
+    return res.credentials || [];
+}
+
+export async function saveAiCredential(provider: AiProviderId, apiKey: string, isEnabled = true) {
+    return apiRequest<{ credential: UserAiCredentialSummary }>(`/ai/credentials/${provider}`, {
+        method: 'PUT',
+        body: { apiKey, isEnabled },
+    });
+}
+
+export async function deleteAiCredential(provider: AiProviderId): Promise<void> {
+    await apiRequest(`/ai/credentials/${provider}`, { method: 'DELETE' });
+}
+
+export async function testAiCredential(provider: AiProviderId, apiKey?: string, model?: string) {
+    return apiRequest<{ ok: boolean; latencyMs: number; error?: string }>(`/ai/credentials/${provider}/test`, {
+        method: 'POST',
+        body: { apiKey, model },
+    });
+}
+
+export async function listAiMemory(): Promise<AiMemoryItem[]> {
+    if (!isApiConfigured) return [];
+    const res = await apiRequest<{ items: AiMemoryItem[] }>('/ai/memory');
+    return res.items || [];
+}
+
+export async function upsertAiMemory(key: string, value: string, enabled = true) {
+    return apiRequest<{ item: AiMemoryItem }>('/ai/memory', {
+        method: 'PUT',
+        body: { key, value, enabled },
+    });
+}
+
+export async function clearAiMemory(): Promise<void> {
+    await apiRequest('/ai/memory', { method: 'DELETE' });
+}

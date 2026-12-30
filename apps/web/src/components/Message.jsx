@@ -21,7 +21,9 @@ import {
     Languages,
     X,
     Loader2,
+    Bot,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { assistWithAi } from '../services/AIAgentService';
 import { cn } from '../lib/utils';
@@ -57,6 +59,7 @@ const Message = memo(
         isSelected,
         onToggleSelect,
     }) => {
+        const navigate = useNavigate();
         const [showMenu, setShowMenu] = useState(false);
         const [isEditing, setIsEditing] = useState(false);
         const [editDraft, setEditDraft] = useState(message.text || '');
@@ -329,6 +332,18 @@ const Message = memo(
                                                 className="w-full text-left px-3.5 py-2 hover:bg-surface-elevated flex items-center gap-2.5 text-[13px] text-text-1 font-medium"
                                             >
                                                 <Languages className="text-text-2 w-3.5 h-3.5" /> Translate
+                                            </button>
+                                        )}
+                                        {!message.isSoftDeleted && message.type === 'text' && message.text && (
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setShowMenu(false);
+                                                    navigate(`/ai?q=${encodeURIComponent(`Explain or help me respond to this message:\n\n"${message.text}"`)}`);
+                                                }}
+                                                className="w-full text-left px-3.5 py-2 hover:bg-surface-elevated flex items-center gap-2.5 text-[13px] text-text-1 font-medium"
+                                            >
+                                                <Bot className="text-text-2 w-3.5 h-3.5" /> Ask Gossip AI
                                             </button>
                                         )}
                                         {(message.mediaUrl || message.fileUrl || message.imageUrl || message.videoUrl) && (

@@ -23,6 +23,7 @@ const StatusPage = lazy(() => import('./pages/StatusPage'));
 const CallsPage = lazy(() => import('./pages/CallsPage'));
 const ContactsPage = lazy(() => import('./pages/ContactsPage'));
 const SharePage = lazy(() => import('./pages/SharePage'));
+const AiChatPage = lazy(() => import('./pages/AiChatPage'));
 
 import Loading from './components/ui/Loading';
 
@@ -120,6 +121,8 @@ const UserShell = React.memo(() => (
       <Route path="status" element={<StatusPage />} />
       <Route path="calls" element={<CallsPage />} />
       <Route path="contacts" element={<ContactsPage />} />
+      <Route path="ai" element={<AiChatPage />} />
+      <Route path="ai/:conversationId" element={<AiChatPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Route>
   </Routes>

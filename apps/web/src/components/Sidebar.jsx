@@ -10,9 +10,8 @@ import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useNotification } from "../contexts/NotificationContext";
 import { createDirectChat } from "../services/chatService";
-import { NotificationDrawer } from "./NotificationDrawer";
+import NotificationDrawer from "./NotificationDrawer";
 import CreateGroupModal from "./CreateGroupModal";
-import AiAssistantModal from "./AiAssistantModal";
 import { cn } from "../lib/utils";
 
 const Sidebar = React.memo(() => {
@@ -22,7 +21,6 @@ const Sidebar = React.memo(() => {
     const { unreadCount } = useNotification();
     const [showMenu, setShowMenu] = useState(false);
     const [showGroupModal, setShowGroupModal] = useState(false);
-    const [showAiModal, setShowAiModal] = useState(false);
     const [showNotifications, setShowNotifications] = useState(false);
     const [showArchived, setShowArchived] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
@@ -49,7 +47,7 @@ const Sidebar = React.memo(() => {
 
     const handleOpenAiAssistant = () => {
         if (!currentUser) return;
-        setShowAiModal(true);
+        navigate('/ai');
     };
 
     return (
@@ -259,7 +257,6 @@ const Sidebar = React.memo(() => {
                     </div>
                 </div>
             )}
-            {showAiModal && <AiAssistantModal onClose={() => setShowAiModal(false)} />}
         </div>
     );
 });
