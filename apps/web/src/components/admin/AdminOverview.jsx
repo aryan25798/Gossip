@@ -230,13 +230,13 @@ export const AdminOverview = () => {
                 </div>
 
                 <div className="h-60 sm:h-64 w-full min-w-0 overflow-hidden">
-                    {stats?.charts?.userGrowth && (
+                    {stats?.charts?.userGrowth?.length > 0 ? (
                         <ResponsiveContainer width="100%" height="100%">
                             <AreaChart data={stats.charts.userGrowth} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                                 <defs>
                                     <linearGradient id="growthGrad" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#6366f1" stopOpacity={0.2} />
-                                        <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+                                        <stop offset="5%" stopColor="#0ea091" stopOpacity={0.2} />
+                                        <stop offset="95%" stopColor="#0ea091" stopOpacity={0} />
                                     </linearGradient>
                                 </defs>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" opacity={0.15} />
@@ -254,12 +254,16 @@ export const AdminOverview = () => {
                                 <Area
                                     type="monotone"
                                     dataKey="count"
-                                    stroke="#6366f1"
-                                    strokeWidth={3}
+                                    stroke="#0ea091"
+                                    strokeWidth={2.5}
                                     fill="url(#growthGrad)"
                                 />
                             </AreaChart>
                         </ResponsiveContainer>
+                    ) : (
+                        <div className="h-full flex items-center justify-center text-xs text-text-2">
+                            No new user registrations recorded in the last {timeRange} days.
+                        </div>
                     )}
                 </div>
             </div>
@@ -270,48 +274,68 @@ export const AdminOverview = () => {
                     Measured Infrastructure Health
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between">
                         <div className="flex items-center gap-3">
-                            <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
+                            <div className="p-2.5 rounded-xl bg-success/10 text-success">
                                 <Database size={18} />
                             </div>
                             <div>
-                                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">PostgreSQL Database</h4>
-                                <p className="text-xs text-slate-500 font-mono mt-0.5">Probe latency: {stats?.systemHealth?.databaseLatency}</p>
+                                <h4 className="text-sm font-semibold text-text-1">PostgreSQL Database</h4>
+                                <p className="text-xs text-text-2 font-mono mt-0.5">
+                                    Latency: {stats?.systemHealth?.databaseLatency || '—'}
+                                </p>
                             </div>
                         </div>
-                        <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full uppercase tracking-wider">
-                            Operational
+                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                            stats?.systemHealth?.database
+                                ? 'text-success bg-success/10'
+                                : 'text-destructive bg-destructive/10'
+                        }`}>
+                            {stats?.systemHealth?.database ? 'Operational' : 'Degraded'}
                         </span>
                     </div>
 
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between">
                         <div className="flex items-center gap-3">
-                            <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+                            <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
                                 <RefreshCw size={18} />
                             </div>
                             <div>
-                                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Supabase Realtime</h4>
-                                <p className="text-xs text-slate-500 font-mono mt-0.5">WebSocket Gateway: Connected</p>
+                                <h4 className="text-sm font-semibold text-text-1">WebSocket Gateway</h4>
+                                <p className="text-xs text-text-2 font-mono mt-0.5">
+                                    {stats?.systemHealth?.realtime
+                                        ? `${stats?.systemHealth?.connectedUsers ?? 0} online · ${stats?.systemHealth?.activeSockets ?? 0} sockets`
+                                        : 'Unavailable'}
+                                </p>
                             </div>
                         </div>
-                        <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1 rounded-full uppercase tracking-wider">
-                            Connected
+                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                            stats?.systemHealth?.realtime
+                                ? 'text-success bg-success/10'
+                                : 'text-text-2 bg-muted'
+                        }`}>
+                            {stats?.systemHealth?.realtime ? 'Connected' : 'Offline'}
                         </span>
                     </div>
 
-                    <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex items-center justify-between">
+                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between">
                         <div className="flex items-center gap-3">
-                            <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
+                            <div className="p-2.5 rounded-xl bg-secondary/10 text-secondary">
                                 <HardDrive size={18} />
                             </div>
                             <div>
-                                <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Media Storage Bucket</h4>
-                                <p className="text-xs text-slate-500 font-mono mt-0.5">Access latency: {stats?.systemHealth?.storageLatency}</p>
+                                <h4 className="text-sm font-semibold text-text-1">Media Storage</h4>
+                                <p className="text-xs text-text-2 font-mono mt-0.5">
+                                    Latency: {stats?.systemHealth?.storageLatency || '—'}
+                                </p>
                             </div>
                         </div>
-                        <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-full uppercase tracking-wider">
-                            Available
+                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                            stats?.systemHealth?.storage
+                                ? 'text-success bg-success/10'
+                                : 'text-destructive bg-destructive/10'
+                        }`}>
+                            {stats?.systemHealth?.storage ? 'Available' : 'Unavailable'}
                         </span>
                     </div>
                 </div>

@@ -2,16 +2,59 @@ import { supabase } from '../supabase';
 import { apiRequest, isApiConfigured } from '../lib/apiClient';
 import { accountErasureService } from './accountErasureService';
 
+function normalizeChatRow(c) {
+    const parts = c.conversation_participants || [];
+    return {
+        id: c.id,
+        title: c.title,
+        type: c.type,
+        lastMessage: c.last_message_text,
+        lastMessageTimestamp: c.last_message_at,
+        participants: parts.map((p) => p.user_id),
+        participantDetails: parts.map((p) => ({
+            id: p.user_id,
+            role: p.role || 'member',
+            ...(p.users || {}),
+        })),
+    };
+}
+
+function normalizeMessageRow(m) {
+    const u = m.users || m.sender || null;
+    return {
+        id: m.id,
+        senderId: m.sender_id,
+        senderName: u?.display_name || u?.email || 'Unknown user',
+        senderPhoto: u?.avatar_url || null,
+        text: m.content,
+        content: m.content,
+        type: m.message_type,
+        fileUrl: m.media_url,
+        status: m.status,
+        timestamp: m.created_at,
+    };
+}
+
 export const adminService = {
     // ----------------------------------------------------
     // 1. Operational Telemetry & System Analytics (No Mock Data)
     // ----------------------------------------------------
     getStats: async (timeRangeDays = 30) => {
+        if (isApiConfigured) {
+            const data = await apiRequest(`/admin/stats?rangeDays=${encodeURIComponent(timeRangeDays)}`);
+            return {
+                ...data,
+                newUsersRange: data.newUsersRange ?? data.newUsersInRange ?? 0,
+                pendingDeletions: data.pendingDeletions ?? data.deletionRequested ?? 0,
+                charts: data.charts || { userGrowth: [] },
+            };
+        }
+
         const now = new Date();
         const pastDate = new Date(now.getTime() - timeRangeDays * 24 * 60 * 60 * 1000).toISOString();
         const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
 
-        // Parallel exact count queries
+        const dbProbeStart = performance.now();
         const [
             usersRes,
             active24hRes,
@@ -20,7 +63,7 @@ export const adminService = {
             messagesRes,
             callsRes,
             pendingReportsRes,
-            deletionRequestsRes
+            deletionRequestsRes,
         ] = await Promise.all([
             supabase.from('users').select('*', { count: 'exact', head: true }),
             supabase.from('users').select('*', { count: 'exact', head: true }).gte('last_seen_at', yesterday),
@@ -29,20 +72,14 @@ export const adminService = {
             supabase.from('messages').select('*', { count: 'exact', head: true }),
             supabase.from('calls').select('*', { count: 'exact', head: true }),
             supabase.from('message_reports').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
-            supabase.from('users').select('*', { count: 'exact', head: true }).eq('deletion_requested', true)
+            supabase.from('users').select('*', { count: 'exact', head: true }).eq('deletion_requested', true),
         ]);
-
-        // Probe Supabase Database Health
-        const dbProbeStart = performance.now();
-        const { error: dbError } = await supabase.from('users').select('id').limit(1);
         const dbLatencyMs = Math.round(performance.now() - dbProbeStart);
 
-        // Probe Supabase Storage
         const storageProbeStart = performance.now();
         const { error: storageError } = await supabase.storage.from('novachat-media').list('', { limit: 1 });
         const storageLatencyMs = Math.round(performance.now() - storageProbeStart);
 
-        // Aggregate daily user registrations over the selected range
         const { data: registrationData } = await supabase
             .from('users')
             .select('created_at')
@@ -50,16 +87,15 @@ export const adminService = {
             .order('created_at', { ascending: true })
             .limit(1000);
 
-        // Group into chart bins
         const registrationByDay = {};
-        (registrationData || []).forEach(row => {
+        (registrationData || []).forEach((row) => {
             const dateStr = new Date(row.created_at).toISOString().split('T')[0];
             registrationByDay[dateStr] = (registrationByDay[dateStr] || 0) + 1;
         });
 
         const userGrowth = Object.entries(registrationByDay).map(([date, count]) => ({
-            date: date.slice(5), // MM-DD
-            count
+            date: date.slice(5),
+            count,
         }));
 
         return {
@@ -72,15 +108,97 @@ export const adminService = {
             pendingReports: pendingReportsRes.count || 0,
             pendingDeletions: deletionRequestsRes.count || 0,
             systemHealth: {
-                database: !dbError,
+                database: !usersRes.error,
                 databaseLatency: `${dbLatencyMs}ms`,
-                realtime: true,
+                realtime: false,
+                connectedUsers: 0,
+                activeSockets: 0,
                 storage: !storageError,
-                storageLatency: `${storageLatencyMs}ms`
+                storageLatency: `${storageLatencyMs}ms`,
             },
-            charts: {
-                userGrowth: userGrowth.length > 0 ? userGrowth : [{ date: 'Today', count: usersRes.count || 0 }]
+            charts: { userGrowth },
+        };
+    },
+
+    getCallDiagnostics: async (rangeDays = 7) => {
+        if (isApiConfigured) {
+            return apiRequest(`/admin/diagnostics/calls?rangeDays=${encodeURIComponent(rangeDays)}`);
+        }
+
+        const pastDate = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000).toISOString();
+        const { data, error } = await supabase
+            .from('calls')
+            .select('id, call_type, status, termination_reason, duration_seconds, created_at')
+            .gte('created_at', pastDate)
+            .order('created_at', { ascending: false })
+            .limit(500);
+        if (error) throw error;
+
+        const rows = data || [];
+        let voiceCalls = 0;
+        let videoCalls = 0;
+        let connectedCalls = 0;
+        let missedCalls = 0;
+        let rejectedCalls = 0;
+        let cancelledCalls = 0;
+        let failedCalls = 0;
+        let durationSum = 0;
+        let durationCount = 0;
+        const terminationBreakdown = {};
+        const recentFailedCalls = [];
+
+        for (const c of rows) {
+            const type = String(c.call_type || 'voice').toLowerCase();
+            if (type === 'video') videoCalls += 1;
+            else voiceCalls += 1;
+
+            const status = String(c.status || '').toUpperCase();
+            const reason = String(c.termination_reason || status || 'UNKNOWN').toUpperCase();
+            terminationBreakdown[reason] = (terminationBreakdown[reason] || 0) + 1;
+
+            if (status === 'CONNECTED' || status === 'ENDED' || status === 'ANSWERED') connectedCalls += 1;
+            else if (status === 'MISSED' || status === 'TIMEOUT') missedCalls += 1;
+            else if (status === 'REJECTED' || status === 'BUSY') rejectedCalls += 1;
+            else if (status === 'CANCELLED') cancelledCalls += 1;
+            else if (status === 'FAILED') failedCalls += 1;
+
+            const dur = Number(c.duration_seconds || 0);
+            if (dur > 0) {
+                durationSum += dur;
+                durationCount += 1;
             }
+
+            if (
+                recentFailedCalls.length < 25 &&
+                (status === 'FAILED' || status === 'MISSED' || status === 'TIMEOUT' || status === 'REJECTED' || status === 'BUSY')
+            ) {
+                recentFailedCalls.push({
+                    id: c.id,
+                    callType: type,
+                    status: status || 'UNKNOWN',
+                    terminationReason: c.termination_reason || null,
+                    durationSeconds: dur,
+                    createdAt: c.created_at,
+                });
+            }
+        }
+
+        const totalCalls = rows.length;
+        return {
+            rangeDays,
+            totalCalls,
+            voiceCalls,
+            videoCalls,
+            connectedCalls,
+            missedCalls,
+            rejectedCalls,
+            cancelledCalls,
+            failedCalls,
+            successRatePct: totalCalls > 0 ? Math.round((connectedCalls / totalCalls) * 100) : 0,
+            avgDurationSec: durationCount > 0 ? Math.round(durationSum / durationCount) : 0,
+            terminationBreakdown,
+            recentFailedCalls,
+            realtime: { connectedUsers: 0, activeSockets: 0, status: 'disabled' },
         };
     },
 
@@ -94,8 +212,28 @@ export const adminService = {
         role = 'all',
         status = 'all',
         sortBy = 'created_at',
-        sortOrder = 'desc'
+        sortOrder = 'desc',
     }) => {
+        if (isApiConfigured) {
+            const qs = new URLSearchParams({
+                page: String(page),
+                pageSize: String(pageSize),
+                search: search || '',
+                role: role || 'all',
+                status: status || 'all',
+                sortBy: sortBy || 'created_at',
+                sortOrder: sortOrder || 'desc',
+            });
+            const res = await apiRequest(`/admin/users?${qs.toString()}`);
+            return {
+                users: res.items || res.users || [],
+                totalCount: res.totalCount || 0,
+                page: res.page || page,
+                pageSize: res.pageSize || pageSize,
+                totalPages: res.totalPages || 1,
+            };
+        }
+
         const from = (page - 1) * pageSize;
         const to = from + pageSize - 1;
 
@@ -106,146 +244,116 @@ export const adminService = {
                 { count: 'exact' }
             );
 
-        // Search
         if (search && search.trim()) {
             const term = `%${search.trim().toLowerCase()}%`;
             query = query.or(`display_name.ilike.${term},email.ilike.${term}`);
         }
+        if (role && role !== 'all') query = query.eq('role', role);
+        if (status === 'banned') query = query.eq('is_banned', true);
+        else if (status === 'active') query = query.or('is_banned.is.null,is_banned.eq.false');
+        else if (status === 'deletion_requested') query = query.eq('deletion_requested', true);
 
-        // Role filter
-        if (role && role !== 'all') {
-            query = query.eq('role', role);
-        }
+        const { data, count, error } = await query
+            .order(sortBy, { ascending: sortOrder === 'asc' })
+            .range(from, to);
 
-        // Status filter
-        if (status === 'banned') {
-            query = query.eq('is_banned', true);
-        } else if (status === 'active') {
-            query = query.or('is_banned.is.null,is_banned.eq.false');
-        } else if (status === 'deletion_requested') {
-            query = query.eq('deletion_requested', true);
-        }
-
-        // Sorting
-        query = query.order(sortBy, { ascending: sortOrder === 'asc' });
-
-        // Pagination range
-        query = query.range(from, to);
-
-        const { data, count, error } = await query;
-        if (error) {
-            console.error('[adminService] getUsersPaginated error:', error);
-            throw error;
-        }
-
+        if (error) throw error;
         return {
             users: data || [],
             totalCount: count || 0,
             page,
             pageSize,
-            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize))
+            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize)),
         };
     },
 
     // ----------------------------------------------------
-    // 3. User Dossier (Deep Profile & Engagement Statistics)
+    // 3. User Dossier
     // ----------------------------------------------------
     getUserDossier: async (userId) => {
+        if (isApiConfigured) {
+            return apiRequest(`/admin/users/${userId}/dossier`);
+        }
+
         const [userRes, msgCountRes, partRes, callsRes, reportsRes] = await Promise.all([
             supabase.from('users').select('*').eq('id', userId).maybeSingle(),
             supabase.from('messages').select('*', { count: 'exact', head: true }).eq('sender_id', userId),
             supabase.from('conversation_participants').select('conversation_id').eq('user_id', userId),
             supabase.from('calls').select('*', { count: 'exact', head: true }).or(`caller_id.eq.${userId},receiver_id.eq.${userId}`),
-            supabase.from('message_reports').select('*', { count: 'exact', head: true }).eq('reported_user_id', userId)
+            supabase.from('message_reports').select('*', { count: 'exact', head: true }).eq('reported_user_id', userId),
         ]);
-
         if (userRes.error) throw userRes.error;
-
         return {
             user: userRes.data,
             metrics: {
                 messagesSent: msgCountRes.count || 0,
                 conversationsJoined: (partRes.data || []).length,
                 callsParticipated: callsRes.count || 0,
-                reportsReceived: reportsRes.count || 0
-            }
+                reportsReceived: reportsRes.count || 0,
+            },
         };
     },
 
     // ----------------------------------------------------
-    // 4. User Moderation: Single & Bulk Ban / Unban
+    // 4. User Moderation & RBAC
     // ----------------------------------------------------
-    banUser: async (userId, isBanned = true, adminInfo = null) => {
+    banUser: async (userId, isBanned = true, _adminInfo = null, reason = '') => {
         if (isApiConfigured) {
             return apiRequest(`/admin/users/${userId}/ban`, {
                 method: 'POST',
-                body: { isBanned: Boolean(isBanned) },
+                body: { isBanned: Boolean(isBanned), ...(reason ? { reason } : {}) },
             });
         }
-
         const { data, error } = await supabase
             .from('users')
             .update({ is_banned: isBanned, updated_at: new Date().toISOString() })
             .eq('id', userId);
-
         if (error) throw error;
-
-        // Log administrative audit action
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: isBanned ? 'USER_BAN' : 'USER_UNBAN',
-            targetType: 'USER',
-            targetId: userId,
-            details: { is_banned: isBanned }
-        });
-
         return data;
     },
 
-    bulkBanUsers: async (userIds = [], isBanned = true, adminInfo = null) => {
+    bulkBanUsers: async (userIds = [], isBanned = true, _adminInfo = null, reason = '') => {
         if (!userIds.length) return { success: true, count: 0 };
-
         if (isApiConfigured) {
-            await Promise.all(
-                userIds.map((uid) =>
-                    apiRequest(`/admin/users/${uid}/ban`, {
-                        method: 'POST',
-                        body: { isBanned: Boolean(isBanned) },
-                    })
-                )
-            );
-            return { success: true, count: userIds.length };
+            return apiRequest('/admin/users/bulk-ban', {
+                method: 'POST',
+                body: { userIds, isBanned: Boolean(isBanned), ...(reason ? { reason } : {}) },
+            });
         }
-
         const { error } = await supabase
             .from('users')
             .update({ is_banned: isBanned, updated_at: new Date().toISOString() })
             .in('id', userIds);
-
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: isBanned ? 'BULK_USER_BAN' : 'BULK_USER_UNBAN',
-            targetType: 'USER_BATCH',
-            targetId: userIds.join(','),
-            details: { count: userIds.length, is_banned: isBanned }
-        });
-
         return { success: true, count: userIds.length };
     },
 
-    // ----------------------------------------------------
-    // 5. Complete Account Erasure (Single & Bulk)
-    // ----------------------------------------------------
-    eraseUser: async (targetUserId, executingAdmin = null) => {
-        return accountErasureService.eraseAccount(targetUserId, executingAdmin);
+    updateUserRole: async (userId, role, reason = '') => {
+        if (isApiConfigured) {
+            return apiRequest(`/admin/users/${userId}/role`, {
+                method: 'PATCH',
+                body: { role, ...(reason ? { reason } : {}) },
+            });
+        }
+        const { data, error } = await supabase
+            .from('users')
+            .update({ role, updated_at: new Date().toISOString() })
+            .eq('id', userId)
+            .select()
+            .single();
+        if (error) throw error;
+        return data;
     },
 
-    bulkEraseUsers: async (targetUserIds = [], executingAdmin = null) => {
-        return accountErasureService.bulkEraseAccounts(targetUserIds, executingAdmin);
+    // ----------------------------------------------------
+    // 5. Account Erasure (Single & Bulk)
+    // ----------------------------------------------------
+    eraseUser: async (targetUserId, executingAdmin = null, reason = '') => {
+        return accountErasureService.eraseAccount(targetUserId, executingAdmin, reason);
+    },
+
+    bulkEraseUsers: async (targetUserIds = [], executingAdmin = null, reason = '') => {
+        return accountErasureService.bulkEraseAccounts(targetUserIds, executingAdmin, reason);
     },
 
     // ----------------------------------------------------
@@ -256,189 +364,212 @@ export const adminService = {
         pageSize = 20,
         status = 'all',
         category = 'all',
-        priority = 'all'
+        priority = 'all',
     }) => {
+        if (isApiConfigured) {
+            const qs = new URLSearchParams({
+                page: String(page),
+                pageSize: String(pageSize),
+                ...(status && status !== 'all' ? { status } : {}),
+                ...(category && category !== 'all' ? { category } : {}),
+                ...(priority && priority !== 'all' ? { priority } : {}),
+            });
+            const res = await apiRequest(`/admin/reports?${qs.toString()}`);
+            return {
+                reports: res.items || res.reports || [],
+                totalCount: res.totalCount || 0,
+                page: res.page || page,
+                pageSize: res.pageSize || pageSize,
+                totalPages: res.totalPages || 1,
+            };
+        }
+
         const from = (page - 1) * pageSize;
         const to = from + pageSize - 1;
-
         let query = supabase
             .from('message_reports')
-            .select(`
-                *,
+            .select(
+                `*,
                 reporter:users!message_reports_reporter_id_fkey(id, display_name, email, avatar_url),
                 reported_user:users!message_reports_reported_user_id_fkey(id, display_name, email, avatar_url),
-                message:messages(id, content, media_url, message_type, created_at)
-            `, { count: 'exact' });
-
+                message:messages(id, content, media_url, message_type, created_at)`,
+                { count: 'exact' }
+            );
         if (status && status !== 'all') query = query.eq('status', status);
         if (category && category !== 'all') query = query.eq('category', category);
         if (priority && priority !== 'all') query = query.eq('priority', priority);
 
-        query = query.order('created_at', { ascending: false }).range(from, to);
-
-        const { data, count, error } = await query;
-        if (error) {
-            console.error('[adminService] getReportsPaginated error:', error);
-            throw error;
-        }
-
+        const { data, count, error } = await query
+            .order('created_at', { ascending: false })
+            .range(from, to);
+        if (error) throw error;
         return {
             reports: data || [],
             totalCount: count || 0,
             page,
             pageSize,
-            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize))
+            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize)),
         };
     },
 
-    updateReportStatus: async (reportId, updates = {}, adminInfo = null) => {
+    updateReportStatus: async (reportId, updates = {}) => {
+        const normalized = {
+            ...updates,
+            status: updates.status === 'rejected' ? 'dismissed' : updates.status,
+            ...(updates.moderator_notes && !updates.admin_notes
+                ? { admin_notes: updates.moderator_notes }
+                : {}),
+        };
+        delete normalized.moderator_notes;
+
         if (isApiConfigured) {
             return apiRequest(`/admin/reports/${reportId}`, {
                 method: 'PATCH',
-                body: updates,
+                body: normalized,
             });
         }
-
         const { data, error } = await supabase
             .from('message_reports')
-            .update({
-                ...updates,
-                updated_at: new Date().toISOString()
-            })
+            .update({ ...normalized, updated_at: new Date().toISOString() })
             .eq('id', reportId);
-
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'REPORT_STATUS_UPDATE',
-            targetType: 'REPORT',
-            targetId: reportId,
-            details: updates
-        });
-
         return data;
     },
 
     getFlaggedMessagesPaginated: async ({ page = 1, pageSize = 20 }) => {
+        if (isApiConfigured) {
+            const qs = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+            const res = await apiRequest(`/admin/messages/flagged?${qs.toString()}`);
+            return {
+                messages: res.items || res.messages || [],
+                totalCount: res.totalCount || 0,
+                page: res.page || page,
+                pageSize: res.pageSize || pageSize,
+                totalPages: res.totalPages || 1,
+            };
+        }
+
         const from = (page - 1) * pageSize;
         const to = from + pageSize - 1;
-
         const { data, count, error } = await supabase
             .from('messages')
-            .select(`
-                *,
-                sender:users(id, display_name, email, avatar_url)
-            `, { count: 'exact' })
+            .select('*, sender:users(id, display_name, email, avatar_url)', { count: 'exact' })
             .eq('status', 'flagged')
             .order('created_at', { ascending: false })
             .range(from, to);
-
         if (error) throw error;
-
         return {
             messages: data || [],
             totalCount: count || 0,
             page,
             pageSize,
-            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize))
+            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize)),
         };
     },
 
-    clearMessageFlag: async (messageId, adminInfo = null) => {
+    clearMessageFlag: async (messageId, _adminInfo = null, reason = '') => {
+        if (isApiConfigured) {
+            return apiRequest(`/admin/messages/${messageId}/clear-flag`, {
+                method: 'POST',
+                body: reason ? { reason } : {},
+            });
+        }
         const { data, error } = await supabase
             .from('messages')
             .update({ status: 'sent', updated_at: new Date().toISOString() })
             .eq('id', messageId);
-
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'CLEAR_MESSAGE_FLAG',
-            targetType: 'MESSAGE',
-            targetId: messageId
-        });
-
         return data;
     },
 
-    hardDeleteMessage: async (messageId, adminInfo = null) => {
+    hardDeleteMessage: async (messageId, _adminInfo = null, reason = '') => {
         if (isApiConfigured) {
-            await apiRequest(`/admin/messages/${messageId}`, { method: 'DELETE' });
+            await apiRequest(`/admin/messages/${messageId}`, {
+                method: 'DELETE',
+                body: reason ? { reason } : {},
+            });
             return true;
         }
-
         const { error } = await supabase.from('messages').delete().eq('id', messageId);
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'HARD_DELETE_MESSAGE',
-            targetType: 'MESSAGE',
-            targetId: messageId
-        });
-
         return true;
     },
 
-    bulkDeleteMessages: async (messageIds = [], adminInfo = null) => {
+    bulkDeleteMessages: async (messageIds = [], _adminInfo = null, reason = '') => {
         if (!messageIds.length) return { success: true, count: 0 };
-
+        if (isApiConfigured) {
+            return apiRequest('/admin/messages/bulk-delete', {
+                method: 'POST',
+                body: { ids: messageIds, ...(reason ? { reason } : {}) },
+            });
+        }
         const { error } = await supabase.from('messages').delete().in('id', messageIds);
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'BULK_DELETE_MESSAGES',
-            targetType: 'MESSAGE_BATCH',
-            targetId: messageIds.join(','),
-            details: { count: messageIds.length }
-        });
-
         return { success: true, count: messageIds.length };
     },
 
     // ----------------------------------------------------
-    // 7. Announcements Management (Paginated & Filterable)
+    // 7. Announcements Management
     // ----------------------------------------------------
     getAnnouncementsPaginated: async ({
         page = 1,
         pageSize = 20,
         type = 'all',
         priority = 'all',
-        activeOnly = false
+        activeOnly = false,
     }) => {
+        if (isApiConfigured) {
+            const qs = new URLSearchParams({
+                page: String(page),
+                pageSize: String(pageSize),
+                ...(type && type !== 'all' ? { type } : {}),
+                ...(priority && priority !== 'all' ? { priority } : {}),
+                ...(activeOnly ? { activeOnly: 'true' } : {}),
+            });
+            const res = await apiRequest(`/admin/announcements?${qs.toString()}`);
+            return {
+                announcements: res.items || res.announcements || [],
+                totalCount: res.totalCount || 0,
+                page: res.page || page,
+                pageSize: res.pageSize || pageSize,
+                totalPages: res.totalPages || 1,
+            };
+        }
+
         const from = (page - 1) * pageSize;
         const to = from + pageSize - 1;
-
-        let query = supabase
-            .from('announcements')
-            .select('*', { count: 'exact' });
-
+        let query = supabase.from('announcements').select('*', { count: 'exact' });
         if (type && type !== 'all') query = query.eq('type', type);
         if (priority && priority !== 'all') query = query.eq('priority', priority);
         if (activeOnly) query = query.eq('is_active', true);
 
-        query = query.order('created_at', { ascending: false }).range(from, to);
-
-        const { data, count, error } = await query;
+        const { data, count, error } = await query
+            .order('created_at', { ascending: false })
+            .range(from, to);
         if (error) throw error;
-
         return {
             announcements: data || [],
             totalCount: count || 0,
             page,
             pageSize,
-            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize))
+            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize)),
         };
     },
 
     createAnnouncement: async (announcementData, adminInfo = null) => {
+        if (isApiConfigured) {
+            const res = await apiRequest('/admin/announcements', {
+                method: 'POST',
+                body: {
+                    title: announcementData.title,
+                    body: announcementData.body,
+                    type: announcementData.type || 'info',
+                    priority: announcementData.priority || 'normal',
+                    is_active: announcementData.is_active ?? true,
+                },
+            });
+            return res.announcement || res;
+        }
         const { data, error } = await supabase
             .from('announcements')
             .insert({
@@ -447,244 +578,222 @@ export const adminService = {
                 type: announcementData.type || 'info',
                 priority: announcementData.priority || 'normal',
                 sender_name: adminInfo?.display_name || 'System Administrator',
-                is_active: announcementData.is_active ?? true
+                is_active: announcementData.is_active ?? true,
             })
             .select()
             .single();
-
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'CREATE_ANNOUNCEMENT',
-            targetType: 'ANNOUNCEMENT',
-            targetId: data?.id,
-            details: { title: announcementData.title }
-        });
-
         return data;
     },
 
-    updateAnnouncement: async (id, updates, adminInfo = null) => {
-        const { data, error } = await supabase
-            .from('announcements')
-            .update(updates)
-            .eq('id', id);
-
+    updateAnnouncement: async (id, updates) => {
+        if (isApiConfigured) {
+            const res = await apiRequest(`/admin/announcements/${id}`, {
+                method: 'PATCH',
+                body: updates,
+            });
+            return res.announcement || res;
+        }
+        const { data, error } = await supabase.from('announcements').update(updates).eq('id', id);
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'UPDATE_ANNOUNCEMENT',
-            targetType: 'ANNOUNCEMENT',
-            targetId: id,
-            details: updates
-        });
-
         return data;
     },
 
-    deleteAnnouncement: async (id, adminInfo = null) => {
+    deleteAnnouncement: async (id) => {
+        if (isApiConfigured) {
+            await apiRequest(`/admin/announcements/${id}`, { method: 'DELETE' });
+            return true;
+        }
         const { error } = await supabase.from('announcements').delete().eq('id', id);
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'DELETE_ANNOUNCEMENT',
-            targetType: 'ANNOUNCEMENT',
-            targetId: id
-        });
-
         return true;
     },
 
-    bulkDeleteAnnouncements: async (ids = [], adminInfo = null) => {
+    bulkDeleteAnnouncements: async (ids = []) => {
         if (!ids.length) return { success: true, count: 0 };
-
+        if (isApiConfigured) {
+            return apiRequest('/admin/announcements/bulk-delete', {
+                method: 'POST',
+                body: { ids },
+            });
+        }
         const { error } = await supabase.from('announcements').delete().in('id', ids);
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'BULK_DELETE_ANNOUNCEMENTS',
-            targetType: 'ANNOUNCEMENT_BATCH',
-            targetId: ids.join(','),
-            details: { count: ids.length }
-        });
-
         return { success: true, count: ids.length };
     },
 
     // ----------------------------------------------------
-    // 8. Privacy-Respecting Location Dashboard
+    // 8. Location Telemetry (Audit Logged Only on Explicit View)
     // ----------------------------------------------------
-    getUserLocations: async (adminInfo = null) => {
-        // Enforce audit log of administrative location queries
-        if (adminInfo) {
-            await adminService.logAuditAction({
-                adminId: adminInfo?.id || adminInfo?.uid,
-                adminEmail: adminInfo?.email,
-                action: 'VIEW_LOCATION_TELEMETRY',
-                targetType: 'GEOSPATIAL_RADAR',
-                targetId: 'ALL'
-            });
+    getUserLocations: async (_adminInfo = null, { logAudit = false } = {}) => {
+        if (isApiConfigured) {
+            const qs = logAudit ? '?logAudit=true' : '';
+            const res = await apiRequest(`/admin/locations${qs}`);
+            return res.locations || [];
         }
-
         const { data, error } = await supabase
             .from('user_locations')
-            .select(`
-                user_id, latitude, longitude, is_online, platform, updated_at,
-                users(display_name, avatar_url, email, role)
-            `)
+            .select('user_id, latitude, longitude, is_online, platform, updated_at, users(display_name, avatar_url, email, role)')
             .order('updated_at', { ascending: false })
             .limit(100);
-
-        if (error) {
-            console.error('[adminService] Locations error:', error);
-            return [];
-        }
-
-        return (data || []).map(r => ({
+        if (error) return [];
+        return (data || []).map((r) => ({
             uid: r.user_id,
             userId: r.user_id,
             lat: r.latitude,
             lng: r.longitude,
             isOnline: r.is_online,
-            displayName: r.users?.display_name || 'Anonymous',
+            displayName: r.users?.display_name || 'User',
             photoURL: r.users?.avatar_url || null,
             email: r.users?.email || null,
             role: r.users?.role || 'user',
             platform: r.platform,
-            updatedAt: r.updated_at
+            updatedAt: r.updated_at,
         }));
     },
 
     // ----------------------------------------------------
-    // 9. Conversation Moderation (Privacy-First Context)
+    // 9. Privacy-Scoped Conversation & Group Moderation
     // ----------------------------------------------------
-    getAllChatsPaginated: async ({ page = 1, pageSize = 20, search = '' }) => {
-        const from = (page - 1) * pageSize;
-        const to = from + pageSize - 1;
-
-        let query = supabase
-            .from('conversations')
-            .select(`
-                id, title, type, last_message_text, last_message_at, created_at,
-                conversation_participants(user_id, role, users(id, display_name, avatar_url, email))
-            `, { count: 'exact' });
-
-        if (search && search.trim()) {
-            query = query.ilike('title', `%${search.trim()}%`);
+    getAllChatsPaginated: async ({ page = 1, pageSize = 20, search = '', type = 'all' }) => {
+        if (isApiConfigured) {
+            const qs = new URLSearchParams({
+                page: String(page),
+                pageSize: String(pageSize),
+                ...(search ? { search } : {}),
+                ...(type && type !== 'all' ? { type } : {}),
+            });
+            const res = await apiRequest(`/admin/chats?${qs.toString()}`);
+            return {
+                chats: (res.items || []).map(normalizeChatRow),
+                totalCount: res.totalCount || 0,
+                page: res.page || page,
+                pageSize: res.pageSize || pageSize,
+                totalPages: res.totalPages || 1,
+            };
         }
 
-        query = query.order('last_message_at', { ascending: false }).range(from, to);
+        const from = (page - 1) * pageSize;
+        const to = from + pageSize - 1;
+        let query = supabase
+            .from('conversations')
+            .select(
+                'id, title, type, last_message_text, last_message_at, created_at, conversation_participants(user_id, role, users(id, display_name, avatar_url, email))',
+                { count: 'exact' }
+            );
+        if (type && type !== 'all') query = query.eq('type', type);
+        if (search && search.trim()) query = query.ilike('title', `%${search.trim()}%`);
 
-        const { data, count, error } = await query;
+        const { data, count, error } = await query
+            .order('last_message_at', { ascending: false })
+            .range(from, to);
         if (error) throw error;
-
-        const chats = (data || []).map(c => ({
-            id: c.id,
-            title: c.title,
-            type: c.type,
-            lastMessage: c.last_message_text,
-            lastMessageTimestamp: c.last_message_at,
-            participants: (c.conversation_participants || []).map(p => p.user_id),
-            participantDetails: (c.conversation_participants || []).map(p => p.users)
-        }));
-
         return {
-            chats,
+            chats: (data || []).map(normalizeChatRow),
             totalCount: count || 0,
             page,
             pageSize,
-            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize))
+            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize)),
         };
     },
 
-    getChatMessagesPaginated: async (chatId, { page = 1, pageSize = 50, before = null }) => {
-        const [convRes, partRes] = await Promise.all([
-            supabase.from('conversations').select('*').eq('id', chatId).maybeSingle(),
-            supabase.from('conversation_participants').select('user_id, role, users(*)').eq('conversation_id', chatId)
-        ]);
-
-        let msgQuery = supabase
-            .from('messages')
-            .select('*, users(display_name, avatar_url, email)', { count: 'exact' })
-            .eq('conversation_id', chatId)
-            .order('created_at', { ascending: false })
-            .limit(pageSize);
-
-        if (before) {
-            msgQuery = msgQuery.lt('created_at', before);
-        } else {
-            const from = (page - 1) * pageSize;
-            const to = from + pageSize - 1;
-            msgQuery = msgQuery.range(from, to);
+    getChatMessagesPaginated: async (chatId, { page = 1, pageSize = 50, reason = '' }) => {
+        if (isApiConfigured) {
+            const qs = new URLSearchParams({
+                page: String(page),
+                pageSize: String(pageSize),
+                reason: reason || '',
+            });
+            const res = await apiRequest(`/admin/chats/${chatId}/messages?${qs.toString()}`);
+            return {
+                conversation: res.conversation,
+                participants: (res.participants || []).map((p) => ({
+                    id: p.user_id,
+                    role: p.role || 'member',
+                    display_name: p.users?.display_name || p.users?.email || 'Unknown user',
+                    avatar_url: p.users?.avatar_url || null,
+                    email: p.users?.email || null,
+                })),
+                messages: (res.messages || []).map(normalizeMessageRow),
+                totalCount: res.totalCount || 0,
+            };
         }
 
-        const { data: messages, count, error } = await msgQuery;
-        if (error) throw error;
-
+        const from = (page - 1) * pageSize;
+        const to = from + pageSize - 1;
+        const [convRes, partRes, msgRes] = await Promise.all([
+            supabase.from('conversations').select('*').eq('id', chatId).maybeSingle(),
+            supabase.from('conversation_participants').select('user_id, role, users(*)').eq('conversation_id', chatId),
+            supabase
+                .from('messages')
+                .select('*, users(display_name, avatar_url, email)', { count: 'exact' })
+                .eq('conversation_id', chatId)
+                .order('created_at', { ascending: false })
+                .range(from, to),
+        ]);
+        if (msgRes.error) throw msgRes.error;
         return {
             conversation: convRes.data,
-            participants: (partRes.data || []).map(p => ({
+            participants: (partRes.data || []).map((p) => ({
                 id: p.user_id,
-                display_name: p.users?.display_name || 'Anonymous',
+                role: p.role || 'member',
+                display_name: p.users?.display_name || p.users?.email || 'Unknown user',
                 avatar_url: p.users?.avatar_url || null,
-                email: p.users?.email || null
+                email: p.users?.email || null,
             })),
-            messages: (messages || []).reverse().map(m => ({
-                id: m.id,
-                senderId: m.sender_id,
-                senderName: m.users?.display_name || 'User',
-                senderPhoto: m.users?.avatar_url || null,
-                text: m.content,
-                content: m.content,
-                type: m.message_type,
-                fileUrl: m.media_url,
-                status: m.status,
-                timestamp: m.created_at
-            })),
-            totalCount: count || 0
+            messages: (msgRes.data || []).reverse().map(normalizeMessageRow),
+            totalCount: msgRes.count || 0,
         };
     },
 
-    hardDeleteChat: async (chatId, adminInfo = null) => {
+    removeGroupMember: async (chatId, userId, reason = '') => {
+        if (isApiConfigured) {
+            return apiRequest(`/admin/chats/${chatId}/members/${userId}`, {
+                method: 'DELETE',
+                body: reason ? { reason } : {},
+            });
+        }
+        const { error } = await supabase
+            .from('conversation_participants')
+            .delete()
+            .eq('conversation_id', chatId)
+            .eq('user_id', userId);
+        if (error) throw error;
+        return { removed: true };
+    },
+
+    hardDeleteChat: async (chatId, _adminInfo = null, reason = '') => {
+        if (isApiConfigured) {
+            await apiRequest(`/admin/chats/${chatId}`, {
+                method: 'DELETE',
+                body: reason ? { reason } : {},
+            });
+            return true;
+        }
         await supabase.from('messages').delete().eq('conversation_id', chatId);
         await supabase.from('conversation_participants').delete().eq('conversation_id', chatId);
         const { error } = await supabase.from('conversations').delete().eq('id', chatId);
         if (error) throw error;
-
-        await adminService.logAuditAction({
-            adminId: adminInfo?.id || adminInfo?.uid,
-            adminEmail: adminInfo?.email,
-            action: 'HARD_DELETE_CHAT',
-            targetType: 'CONVERSATION',
-            targetId: chatId
-        });
-
         return true;
     },
 
     // ----------------------------------------------------
-    // 10. Immutable Audit Logging
+    // 10. Server-Authoritative Audit Logs
     // ----------------------------------------------------
-    logAuditAction: async ({ adminId, adminEmail, action, targetType, targetId, details = {} }) => {
+    logAuditAction: async (entry) => {
+        // When API is configured, all audit logs are strictly written server-side.
+        if (isApiConfigured) return;
         try {
             await supabase.from('admin_audit_logs').insert({
-                admin_id: adminId || null,
-                admin_email: adminEmail || 'admin@system.com',
-                action,
-                target_type: targetType,
-                target_id: String(targetId || ''),
-                details
+                admin_id: entry.adminId || null,
+                admin_email: entry.adminEmail || null,
+                action: entry.action,
+                target_type: entry.targetType,
+                target_id: String(entry.targetId || ''),
+                details: entry.details || {},
             });
         } catch (err) {
-            console.error('[Audit] Failed to log action:', err);
+            console.error('[Audit] Failed to log fallback action:', err);
         }
     },
 
@@ -707,28 +816,21 @@ export const adminService = {
 
         const from = (page - 1) * pageSize;
         const to = from + pageSize - 1;
+        let query = supabase.from('admin_audit_logs').select('*', { count: 'exact' });
+        if (action && action !== 'all') query = query.eq('action', action);
 
-        let query = supabase
-            .from('admin_audit_logs')
-            .select('*', { count: 'exact' });
-
-        if (action && action !== 'all') {
-            query = query.eq('action', action);
-        }
-
-        query = query.order('created_at', { ascending: false }).range(from, to);
-
-        const { data, count, error } = await query;
+        const { data, count, error } = await query
+            .order('created_at', { ascending: false })
+            .range(from, to);
         if (error) throw error;
-
         return {
             logs: data || [],
             totalCount: count || 0,
             page,
             pageSize,
-            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize))
+            totalPages: Math.max(1, Math.ceil((count || 0) / pageSize)),
         };
-    }
+    },
 };
 
 export default adminService;

@@ -83,8 +83,13 @@ export const AdminAuditLogs = () => {
                         <option value="all">All Actions</option>
                         <option value="USER_BAN">User Ban</option>
                         <option value="USER_UNBAN">User Unban</option>
+                        <option value="BULK_USER_BAN">Bulk User Ban</option>
+                        <option value="USER_ROLE_CHANGE">Role Change</option>
                         <option value="COMPLETE_ACCOUNT_ERASURE">Account Erasure</option>
-                        <option value="BULK_ACCOUNT_ERASURE">Bulk Erasure</option>
+                        <option value="BULK_USER_ERASE">Bulk Erasure</option>
+                        <option value="VIEW_CONVERSATION_MODERATION">Conversation Review</option>
+                        <option value="GROUP_MEMBER_REMOVE">Group Member Removed</option>
+                        <option value="HARD_DELETE_CHAT">Conversation Delete</option>
                         <option value="HARD_DELETE_MESSAGE">Message Delete</option>
                         <option value="CREATE_ANNOUNCEMENT">Announcement Published</option>
                         <option value="VIEW_LOCATION_TELEMETRY">Location Inspection</option>

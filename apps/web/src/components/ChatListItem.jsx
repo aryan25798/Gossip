@@ -63,25 +63,34 @@ const ChatListItem = memo(({ chat, currentUserId, isActive: isActiveProp }) => {
         return null;
     }, [chat.lastMessageTimestamp]);
 
+    const draftText = React.useMemo(() => {
+        if (isActive || !chat.id) return "";
+        try {
+            return localStorage.getItem(`gossip_draft_${chat.id}`) || "";
+        } catch {
+            return "";
+        }
+    }, [chat.id, isActive]);
+
     return (
         <motion.div initial={false} className="px-2 py-0.5">
             <Link
                 to={`/c/${chat.id}`}
                 className={cn(
-                    "group flex items-center gap-3 px-3 py-2.5 rounded-2xl transition-all duration-200 cursor-pointer relative min-h-[68px]",
+                    "group flex items-center gap-3 px-3 py-2.5 rounded-2xl transition-colors duration-150 cursor-pointer relative min-h-[68px]",
                     isActive
-                        ? "bg-primary/10 dark:bg-primary/15 border border-primary/20 shadow-sm"
+                        ? "bg-primary/10 dark:bg-primary/15 border border-primary/20"
                         : "hover:bg-surface-elevated/75 border border-transparent"
                 )}
             >
                 {isActive && (
                     <motion.div
                         layoutId="active-bar"
-                        className="absolute left-1 top-3 bottom-3 w-[3.5px] rounded-full gossip-brand-gradient"
+                        className="absolute left-1 top-3 bottom-3 w-[3px] rounded-full bg-primary"
                     />
                 )}
 
-                <Avatar src={displayInfo.photo} alt={displayInfo.name} size="lg" className="shrink-0 shadow-sm" />
+                <Avatar src={displayInfo.photo} alt={displayInfo.name} size="lg" className="shrink-0" />
 
                 <div className="flex-1 min-w-0">
                     <div className="flex justify-between items-baseline mb-0.5 gap-2">
@@ -106,7 +115,12 @@ const ChatListItem = memo(({ chat, currentUserId, isActive: isActiveProp }) => {
                     <div className="flex justify-between items-center text-left gap-2">
                         <p className="text-[13px] text-text-2 truncate max-w-full flex items-center gap-1.5 font-normal">
                             {isMuted && <BellOff className="w-3.5 h-3.5 opacity-60 shrink-0" title="Muted" />}
-                            {chat.lastMessage?.isSoftDeleted ? (
+                            {draftText ? (
+                                <span className="truncate">
+                                    <span className="font-medium text-primary">Draft: </span>
+                                    <span className="opacity-85">{draftText}</span>
+                                </span>
+                            ) : chat.lastMessage?.isSoftDeleted ? (
                                 <span className="truncate italic opacity-75 inline-flex items-center gap-1">
                                     <Ban className="w-3 h-3 shrink-0" /> This message was deleted
                                 </span>
@@ -122,7 +136,7 @@ const ChatListItem = memo(({ chat, currentUserId, isActive: isActiveProp }) => {
                         <div className="flex items-center gap-1.5 shrink-0">
                             {isPinned && <Pin className="w-3.5 h-3.5 text-text-2/60" title="Pinned chat" />}
                             {unreadCount > 0 && (
-                                <span className="gossip-brand-gradient text-white min-w-[20px] h-5 rounded-full flex items-center justify-center text-[10px] font-bold px-1.5 shadow-sm">
+                                <span className="bg-primary text-primary-foreground min-w-[20px] h-5 rounded-full flex items-center justify-center text-[10px] font-bold px-1.5">
                                     {unreadCount > 99 ? "99+" : unreadCount}
                                 </span>
                             )}

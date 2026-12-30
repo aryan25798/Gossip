@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { chatService } from '../services/chatService';
 import { Avatar } from '../components/ui/Avatar';
 import { Button } from '../components/ui/Button';
-import { FaPaperPlane, FaSpinner, FaImage, FaTimes } from 'react-icons/fa';
+import { Send as FaPaperPlane, Loader2 as FaSpinner, Image as FaImage, X as FaTimes } from 'lucide-react';
 
 const SharePage = () => {
     const [loading, setLoading] = useState(true);

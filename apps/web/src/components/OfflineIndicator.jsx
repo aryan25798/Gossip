@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { FiWifi, FiWifiOff } from "react-icons/fi";
+import { Wifi as FiWifi, WifiOff as FiWifiOff } from "lucide-react";
 
 const OfflineIndicator = () => {
     const [isOffline, setIsOffline] = useState(!navigator.onLine);

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaTimes, FaPaperPlane, FaFileAlt } from 'react-icons/fa';
+import { X as FaTimes, Send as FaPaperPlane, FileText as FaFileAlt } from 'lucide-react';
 import { Button } from '../ui/Button';
 
 export default function MediaPreviewModal({ file, onSend, onClose }) {

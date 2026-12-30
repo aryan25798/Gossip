@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
-import { IoClose, IoChevronBack, IoPaperPlane, IoVolumeMute, IoVolumeHigh, IoChevronUp, IoEyeOutline, IoTrashOutline } from "react-icons/io5";
-import { FaEllipsisV } from "react-icons/fa";
+import { X as IoClose, ChevronLeft as IoChevronBack, Send as IoPaperPlane, VolumeX as IoVolumeMute, Volume2 as IoVolumeHigh, ChevronUp as IoChevronUp, Eye as IoEyeOutline, Trash2 as IoTrashOutline, MoreVertical as FaEllipsisV } from "lucide-react";
 import { Avatar } from "../ui/Avatar";
 import { formatDistanceToNow } from "date-fns";
 import { useAuth } from "../../contexts/AuthContext";

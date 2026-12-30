@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { FaPause, FaPlay, FaTimes, FaCheck, FaCloudUploadAlt, FaExclamationTriangle } from 'react-icons/fa';
+import { Pause as FaPause, Play as FaPlay, X as FaTimes, Check as FaCheck, CloudUpload as FaCloudUploadAlt, AlertTriangle as FaExclamationTriangle } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useFileUpload } from '../../contexts/FileUploadContext';
 

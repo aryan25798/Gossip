@@ -85,12 +85,12 @@ const ConnectivityMonitor = ({ children }) => {
   return (
     <div className="relative flex flex-col h-screen overflow-hidden">
       {!isOnline && (
-        <div className="bg-[#ea0038] text-white text-xs py-1.5 px-4 text-center animate-in slide-in-from-top duration-300 z-[999]">
-          Computer offline. <span className="underline cursor-pointer" onClick={() => window.location.reload()}>Reconnect</span>
+        <div className="bg-destructive text-white text-xs py-1.5 px-4 text-center animate-in slide-in-from-top duration-300 z-[999]">
+          You are offline. <span className="underline cursor-pointer" onClick={() => window.location.reload()}>Reconnect</span>
         </div>
       )}
       {isOnline && justReconnected && (
-        <div className="bg-[#00a884] text-white text-xs py-1.5 px-4 text-center animate-in slide-in-from-top duration-300 z-[999]">
+        <div className="bg-success text-white text-xs py-1.5 px-4 text-center animate-in slide-in-from-top duration-300 z-[999]">
           Back online.
         </div>
       )}

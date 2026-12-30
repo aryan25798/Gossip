@@ -1,8 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { MessageCircle } from "lucide-react";
-import { IoArrowBack, IoCheckmark, IoClose, IoPersonAdd, IoPeopleOutline, IoPlanetOutline } from "react-icons/io5";
-import { BsTelephone, BsCameraVideo, BsSearch } from "react-icons/bs";
+import { ArrowLeft as IoArrowBack, Check as IoCheckmark, X as IoClose, UserPlus as IoPersonAdd, Users as IoPeopleOutline, Globe as IoPlanetOutline, Phone as BsTelephone, Video as BsCameraVideo, Search as BsSearch } from "lucide-react";
 import { Avatar } from "../components/ui/Avatar";
 import { Input } from "../components/ui/Input";
 import { Button } from "../components/ui/Button";

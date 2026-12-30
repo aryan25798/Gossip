@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
-import { FaLock, FaEnvelope, FaShieldAlt, FaUserPlus, FaSignInAlt, FaGoogle } from "react-icons/fa";
-import { GossipLogo, LiquidIcon } from "../components/ui/LiquidIcon";
+import { GossipLogo } from "../components/ui/LiquidIcon";
 import { supabase } from "../supabase";
-import { Sparkles, Video, Shield, Eye, EyeOff } from "lucide-react";
+import { Lock, Mail, Shield, UserPlus, LogIn, Video, MessageSquare, Eye, EyeOff } from "lucide-react";
+
+const GoogleMark = () => (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" />
+        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+    </svg>
+);
 
 export default function Login() {
     const { currentUser, connectionError, loginWithEmail, signupWithEmail, loginWithGoogle } = useAuth();
@@ -117,38 +125,35 @@ export default function Login() {
     };
 
     return (
-        <div className="h-[100dvh] w-full overflow-y-auto bg-background text-foreground font-sans selection:bg-primary/20 relative">
-            <div className="pointer-events-none fixed inset-0 overflow-hidden -z-10">
-                <div className="absolute -top-32 -left-24 h-96 w-96 rounded-full bg-teal-400/20 blur-3xl" />
-                <div className="absolute -bottom-32 -right-24 h-[440px] w-[440px] rounded-full bg-blue-500/20 blur-3xl" />
-            </div>
-
+        <div className="h-[100dvh] w-full overflow-y-auto bg-background text-foreground font-sans selection:bg-primary/20">
             <div className="min-h-full w-full flex flex-col lg:flex-row">
-                {/* Left Hero Panel (Desktop) */}
-                <div className="hidden lg:flex w-1/2 relative items-center justify-center p-12">
-                    <div className="liquid-card max-w-lg w-full p-10 space-y-8">
-                        <GossipLogo size={76} />
-                        <div className="space-y-4">
-                            <h1 className="text-4xl xl:text-5xl font-extrabold tracking-tight text-foreground leading-tight">
-                                Connect with{" "}
-                                <span className="gossip-gradient-text">fluid speed.</span>
+                {/* Left Brand Panel (Desktop) */}
+                <div className="hidden lg:flex w-1/2 bg-surface border-r border-border items-center justify-center p-12">
+                    <div className="max-w-md w-full space-y-8">
+                        <div className="flex items-center gap-3">
+                            <GossipLogo size={48} />
+                            <span className="text-2xl font-semibold tracking-tight text-text-1">Gossip</span>
+                        </div>
+                        <div className="space-y-3">
+                            <h1 className="text-3xl xl:text-4xl font-semibold tracking-tight text-text-1 leading-tight">
+                                Fast, reliable messaging for every device.
                             </h1>
-                            <p className="text-base xl:text-lg text-text-2 leading-relaxed">
-                                Real-time messaging, Full HD video calls, Web Push alerts, and liquid design crafted for every screen.
+                            <p className="text-sm xl:text-base text-text-2 leading-relaxed">
+                                Direct chats, group conversations, HD voice and video calling, and real-time updates secured by Supabase Row-Level Security.
                             </p>
                         </div>
-                        <div className="grid grid-cols-3 gap-3 pt-2">
-                            <div className="p-3 rounded-2xl bg-surface-elevated/80 border border-border/50 flex flex-col gap-2">
-                                <LiquidIcon tone="ocean" size="sm" interactive={false}><Video className="w-4 h-4" /></LiquidIcon>
-                                <span className="text-xs font-semibold">1080p Calls</span>
+                        <div className="space-y-3 pt-2 text-sm text-text-2">
+                            <div className="flex items-center gap-3">
+                                <MessageSquare size={17} strokeWidth={1.8} className="text-primary shrink-0" />
+                                <span>Instant messaging with receipts, replies, and drafts</span>
                             </div>
-                            <div className="p-3 rounded-2xl bg-surface-elevated/80 border border-border/50 flex flex-col gap-2">
-                                <LiquidIcon tone="violet" size="sm" interactive={false}><Sparkles className="w-4 h-4" /></LiquidIcon>
-                                <span className="text-xs font-semibold">Gossip AI</span>
+                            <div className="flex items-center gap-3">
+                                <Video size={17} strokeWidth={1.8} className="text-primary shrink-0" />
+                                <span>One-to-one voice and HD video calling</span>
                             </div>
-                            <div className="p-3 rounded-2xl bg-surface-elevated/80 border border-border/50 flex flex-col gap-2">
-                                <LiquidIcon tone="emerald" size="sm" interactive={false}><Shield className="w-4 h-4" /></LiquidIcon>
-                                <span className="text-xs font-semibold">RLS Protected</span>
+                            <div className="flex items-center gap-3">
+                                <Shield size={17} strokeWidth={1.8} className="text-primary shrink-0" />
+                                <span>Server-verified permissions and push alerts</span>
                             </div>
                         </div>
                     </div>
@@ -156,7 +161,7 @@ export default function Login() {
 
                 {/* Right Auth Form */}
                 <div className="w-full lg:w-1/2 flex items-center justify-center p-4 sm:p-8 lg:p-12 my-auto">
-                    <div className="liquid-card w-full max-w-md p-6 sm:p-8 space-y-6">
+                    <div className="bg-surface border border-border rounded-2xl w-full max-w-md p-6 sm:p-8 space-y-6 shadow-sm">
                         <div className="flex flex-col items-center lg:items-start text-center lg:text-left gap-3">
                             <div className="lg:hidden">
                                 <GossipLogo size={54} />
@@ -213,7 +218,7 @@ export default function Login() {
                                     disabled={loading}
                                     className="w-full flex items-center justify-center gap-3 px-4 py-3 border border-border/80 rounded-2xl bg-surface-elevated/80 hover:bg-surface-elevated text-foreground font-semibold transition-all shadow-sm active:scale-[0.98] disabled:opacity-50"
                                 >
-                                    <FaGoogle className="text-rose-500 text-base" />
+                                    <GoogleMark />
                                     <span>{mode === "register" ? "Sign up with Google" : "Continue with Google"}</span>
                                 </button>
 
@@ -248,7 +253,7 @@ export default function Login() {
                                     <label className="text-xs font-semibold uppercase tracking-wider text-text-2">Email Address</label>
                                     <div className="relative">
                                         <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-2">
-                                            <FaEnvelope className="w-4 h-4" />
+                                            <Mail size={16} strokeWidth={1.8} />
                                         </div>
                                         <input
                                             type="email"
@@ -283,7 +288,7 @@ export default function Login() {
                                     </div>
                                     <div className="relative">
                                         <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-text-2">
-                                            <FaLock className="w-4 h-4" />
+                                            <Lock size={16} strokeWidth={1.8} />
                                         </div>
                                         <input
                                             type={showPassword ? "text" : "password"}
@@ -328,12 +333,12 @@ export default function Login() {
                                     <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                                 ) : mode === "admin" ? (
                                     <>
-                                        <FaShieldAlt />
+                                        <Shield size={16} strokeWidth={1.8} />
                                         <span>Access Admin Dashboard</span>
                                     </>
                                 ) : mode === "register" ? (
                                     <>
-                                        <FaUserPlus />
+                                        <UserPlus size={16} strokeWidth={1.8} />
                                         <span>Create Account</span>
                                     </>
                                 ) : mode === "forgot" ? (
@@ -342,7 +347,7 @@ export default function Login() {
                                     <span>Update Password</span>
                                 ) : (
                                     <>
-                                        <FaSignInAlt />
+                                        <LogIn size={16} strokeWidth={1.8} />
                                         <span>Sign In</span>
                                     </>
                                 )}

@@ -142,7 +142,8 @@ export const ModerationQueue = () => {
 
                     await adminService.updateReportStatus(reportId, {
                         status: 'resolved',
-                        moderator_notes: `Resolved by ${currentUser.email} with action: ${actionType}`
+                        admin_notes: `Resolved by ${currentUser.email} with action: ${actionType}`,
+                        reason: `Resolved report (${actionType})`,
                     }, currentUser);
 
                     toast.success('Report resolved');
@@ -157,8 +158,9 @@ export const ModerationQueue = () => {
     const handleDismissReport = async (reportId) => {
         try {
             await adminService.updateReportStatus(reportId, {
-                status: 'rejected',
-                moderator_notes: `Dismissed by ${currentUser.email}`
+                status: 'dismissed',
+                admin_notes: `Dismissed by ${currentUser.email}`,
+                reason: 'Dismissed report',
             }, currentUser);
             toast.success('Report dismissed');
             fetchReports();

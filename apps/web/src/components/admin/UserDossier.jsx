@@ -44,6 +44,32 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
 
     if (!user) return null;
 
+    const isSuperAdmin = Boolean(currentUser?.superAdmin || currentUser?.role === 'superAdmin');
+
+    const handleRoleToggle = () => {
+        const nextRole = user.role === 'admin' ? 'user' : 'admin';
+        setConfirmModal({
+            isOpen: true,
+            title: nextRole === 'admin' ? 'Promote to Administrator' : 'Demote to Standard User',
+            message: `Change ${user.display_name || user.email}'s platform role from ${user.role || 'user'} to ${nextRole}?`,
+            confirmText: nextRole === 'admin' ? 'Promote to Admin' : 'Demote to User',
+            isDestructive: nextRole === 'user',
+            requireReason: true,
+            reasonPlaceholder: 'Why is this role change needed?',
+            onConfirm: async (reason) => {
+                setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+                try {
+                    await adminService.updateUserRole(user.id, nextRole, reason);
+                    toast.success(`Role updated to ${nextRole}`);
+                    onClose();
+                    if (onRefreshList) onRefreshList();
+                } catch (err) {
+                    toast.error('Role update failed: ' + err.message);
+                }
+            },
+        });
+    };
+
     const handleBan = async () => {
         const willBan = !user.is_banned;
         setConfirmModal({
@@ -52,17 +78,19 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
             message: `Are you sure you want to ${willBan ? 'ban' : 'unban'} ${user.display_name || user.email}?`,
             confirmText: willBan ? 'Ban Account' : 'Unban Account',
             isDestructive: willBan,
-            onConfirm: async () => {
-                setConfirmModal(prev => ({ ...prev, isOpen: false }));
+            requireReason: true,
+            reasonPlaceholder: 'Reason for ban/unban (logged in audit trail)',
+            onConfirm: async (reason) => {
+                setConfirmModal((prev) => ({ ...prev, isOpen: false }));
                 try {
-                    await adminService.banUser(user.id, willBan, currentUser);
+                    await adminService.banUser(user.id, willBan, currentUser, reason);
                     toast.success(willBan ? 'User banned' : 'User restored');
                     onClose();
                     if (onRefreshList) onRefreshList();
                 } catch (err) {
                     toast.error('Action failed: ' + err.message);
                 }
-            }
+            },
         });
     };
 
@@ -177,7 +205,7 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
                                         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800">
                                             <div className="flex items-center gap-2.5 text-slate-500 mb-1.5">
                                                 <Phone size={15} />
-                                                <span className="text-xs font-semibold uppercase tracking-wider">Phone Frequency</span>
+                                                <span className="text-xs font-semibold uppercase tracking-wider">Phone Number</span>
                                             </div>
                                             <p className="text-sm font-medium text-slate-900 dark:text-slate-100 font-mono">
                                                 {user.phone_number || 'Not provided'}
@@ -257,6 +285,26 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
 
                             {activeTab === 'security' && (
                                 <div className="space-y-4">
+                                    {isSuperAdmin && user.role !== 'superAdmin' && user.id !== currentUser?.id && (
+                                        <div className="p-5 rounded-2xl bg-surface-elevated border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                            <div>
+                                                <h4 className="text-sm font-semibold text-text-1">
+                                                    Role &amp; Privileges
+                                                </h4>
+                                                <p className="text-xs text-text-2 mt-0.5">
+                                                    Current role: <span className="font-semibold uppercase">{user.role || 'user'}</span>
+                                                </p>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={handleRoleToggle}
+                                                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:opacity-90 transition-opacity"
+                                            >
+                                                {user.role === 'admin' ? 'Demote to User' : 'Promote to Admin'}
+                                            </button>
+                                        </div>
+                                    )}
+
                                     <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                                         <div>
                                             <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -320,6 +368,8 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
                 confirmText={confirmModal.confirmText}
                 isDestructive={confirmModal.isDestructive}
                 requirePhrase={confirmModal.requirePhrase}
+                requireReason={confirmModal.requireReason}
+                reasonPlaceholder={confirmModal.reasonPlaceholder}
                 onConfirm={confirmModal.onConfirm}
                 onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
             />

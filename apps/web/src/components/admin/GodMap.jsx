@@ -25,26 +25,25 @@ function MapController({ selectedCoords }) {
 // Custom HTML Avatar Marker for Leaflet
 const createAvatarIcon = (user) => {
     const isOnline = Boolean(user.isOnline);
-    const borderColor = isOnline ? '#22d3ee' : '#64748b';
-    const glow = isOnline ? '0 0 15px rgba(34,211,238,0.7)' : 'none';
+    const borderColor = isOnline ? '#0ea091' : '#64748b';
     const avatarSrc = user.photoURL || `https://api.dicebear.com/9.x/avataaars/svg?seed=${user.userId || user.uid}`;
 
     return L.divIcon({
-        className: 'radar-marker',
+        className: 'location-pin-marker',
         html: `
             <div style="display: flex; flex-direction: column; align-items: center; cursor: pointer;">
-                <div style="position: relative; width: 40px; height: 40px; border-radius: 50%; border: 2.5px solid ${borderColor}; box-shadow: ${glow}; background: #0f172a; overflow: hidden;">
+                <div style="position: relative; width: 38px; height: 38px; border-radius: 50%; border: 2px solid ${borderColor}; box-shadow: 0 2px 8px rgba(15,23,42,0.28); background: #0f172a; overflow: hidden;">
                     <img src="${avatarSrc}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.src='https://api.dicebear.com/9.x/avataaars/svg?seed=fallback'" />
-                    <div style="position: absolute; bottom: 1px; right: 1px; width: 10px; height: 10px; border-radius: 50%; background: ${isOnline ? '#10b981' : '#64748b'}; border: 2px solid #0f172a;"></div>
+                    <div style="position: absolute; bottom: 1px; right: 1px; width: 9px; height: 9px; border-radius: 50%; background: ${isOnline ? '#10b981' : '#64748b'}; border: 1.5px solid #0f172a;"></div>
                 </div>
-                <div style="margin-top: 4px; padding: 2px 8px; background: rgba(15,23,42,0.92); border: 1px solid rgba(34,211,238,0.4); border-radius: 6px; font-size: 10px; font-weight: 800; color: #f8fafc; text-transform: uppercase; white-space: nowrap; box-shadow: 0 4px 6px rgba(0,0,0,0.5);">
+                <div style="margin-top: 3px; padding: 1px 7px; background: rgba(15,23,42,0.88); border: 1px solid rgba(148,163,184,0.35); border-radius: 6px; font-size: 10px; font-weight: 600; color: #f8fafc; white-space: nowrap; box-shadow: 0 2px 4px rgba(0,0,0,0.3);">
                     ${(user.displayName || 'User').split(' ')[0]}
                 </div>
             </div>
         `,
-        iconSize: [40, 56],
-        iconAnchor: [20, 56],
-        popupAnchor: [0, -56]
+        iconSize: [38, 54],
+        iconAnchor: [19, 54],
+        popupAnchor: [0, -54]
     });
 };
 
@@ -64,13 +63,12 @@ export const GodMap = () => {
     const [showLayerMenu, setShowLayerMenu] = useState(false);
     const [showKeyModal, setShowKeyModal] = useState(false);
 
-    // MapmyIndia / Mappls Credentials state
-    const [mmiKey, setMmiKey] = useState(() => {
-        return localStorage.getItem('novachat_mmi_key') ||
-            import.meta.env.VITE_MAPMYINDIA_API_KEY ||
-            import.meta.env.VITE_MAPPLS_API_KEY ||
-            '';
-    });
+    // MapmyIndia / Mappls Credentials state (env-driven or session-only; never persisted in localStorage)
+    const [mmiKey, setMmiKey] = useState(() => (
+        import.meta.env.VITE_MAPMYINDIA_API_KEY ||
+        import.meta.env.VITE_MAPPLS_API_KEY ||
+        ''
+    ));
     const [inputKey, setInputKey] = useState(mmiKey);
     const [mmiTestStatus, setMmiTestStatus] = useState(null); // { testing, valid, error }
 
@@ -78,25 +76,22 @@ export const GodMap = () => {
     const mapplsMapRef = useRef(null);
     const mapplsMarkersRef = useRef([]);
 
-    // 1. Fetch initial user GPS records
-    const fetchLocations = useCallback(async () => {
+    // 1. Fetch initial user GPS records (only audit-log on explicit view/refresh)
+    const fetchLocations = useCallback(async (logAudit = false) => {
         try {
-            const data = await adminService.getUserLocations(currentUser);
+            const data = await adminService.getUserLocations(currentUser, { logAudit });
             const valid = (data || []).filter(u => u.lat && u.lng && !isNaN(u.lat) && !isNaN(u.lng));
             setLocations(valid);
             setLastSync(new Date());
         } catch (err) {
-            console.error('[GodMap] Error fetching locations:', err);
+            console.error('[Locations] Error fetching locations:', err);
         } finally {
             setLoading(false);
         }
     }, [currentUser]);
 
     useEffect(() => {
-        fetchLocations();
-        // Fallback polling interval: 15s
-        const timer = setInterval(fetchLocations, 15000);
-        return () => clearInterval(timer);
+        fetchLocations(true);
     }, [fetchLocations]);
 
     // 2. Real-time GPS location streaming via Supabase Realtime Channel
@@ -169,11 +164,10 @@ export const GodMap = () => {
         }
     };
 
-    // Save MapmyIndia Key
+    // Apply MapmyIndia key for current session only (avoid persisting API keys in localStorage)
     const handleSaveKey = () => {
         const trimmed = inputKey.trim();
         setMmiKey(trimmed);
-        localStorage.setItem('novachat_mmi_key', trimmed);
         testMapmyIndiaKey(trimmed);
     };
 

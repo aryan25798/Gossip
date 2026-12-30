@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { FaPlay, FaPause, FaDownload, FaExpand } from 'react-icons/fa';
+import { Play as FaPlay, Pause as FaPause, Download as FaDownload, Maximize2 as FaExpand } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { downloadMedia } from '../../utils/downloadHelper';
 

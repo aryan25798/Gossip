@@ -1,7 +1,6 @@
 import React from "react";
 import { cn } from "../../lib/utils";
-import { BsCheckAll, BsCheck } from "react-icons/bs";
-import { FaDownload, FaFileAlt, FaPlay } from "react-icons/fa";
+import { CheckCheck as BsCheckAll, Check as BsCheck, Download as FaDownload, FileText as FaFileAlt, Play as FaPlay } from "lucide-react";
 import { VideoPlayer } from "../ui/VideoPlayer";
 import { downloadMedia } from "../../utils/downloadHelper";
 import { Button } from "../ui/Button";

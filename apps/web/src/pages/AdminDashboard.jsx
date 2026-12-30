@@ -10,12 +10,13 @@ import ConversationModeration from '../components/admin/ConversationModeration';
 import Announcements from '../components/admin/Announcements';
 import GodMap from '../components/admin/GodMap';
 import AdminAuditLogs from '../components/admin/AdminAuditLogs';
+import CallingDiagnostics from '../components/admin/CallingDiagnostics';
 import { Avatar } from '../components/ui/Avatar';
 import { GossipLogo } from '../components/ui/LiquidIcon';
 import {
     LayoutDashboard, Users, ShieldAlert, MessageSquare, Megaphone,
     MapPin, FileText, LogOut, Menu, X, ChevronRight, MessageCircle,
-    PanelLeftClose, PanelLeftOpen
+    PanelLeftClose, PanelLeftOpen, Activity
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
@@ -61,13 +62,14 @@ export const AdminDashboard = () => {
     };
 
     const navItems = [
-        { id: 'overview', label: 'Command Center', icon: LayoutDashboard },
+        { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+        { id: 'diagnostics', label: 'Calling & Realtime', icon: Activity },
         { id: 'registry', label: 'User Registry', icon: Users },
         { id: 'moderation', label: 'Moderation Queue', icon: ShieldAlert },
-        { id: 'conversations', label: 'Conversations', icon: MessageSquare },
-        { id: 'announcements', label: 'Megaphone Alerts', icon: Megaphone },
-        { id: 'locations', label: 'Location Radar', icon: MapPin },
-        { id: 'audit', label: 'Audit Trail', icon: FileText },
+        { id: 'conversations', label: 'Conversations & Groups', icon: MessageSquare },
+        { id: 'announcements', label: 'Announcements', icon: Megaphone },
+        { id: 'locations', label: 'Locations', icon: MapPin },
+        { id: 'audit', label: 'Audit Log', icon: FileText },
     ];
 
     const currentTabObj = navItems.find(item => item.id === activeTab) || navItems[0];
@@ -85,7 +87,7 @@ export const AdminDashboard = () => {
             {/* Sidebar Navigation */}
             <aside
                 className={`
-                    fixed lg:static inset-y-0 left-0 z-50 glass border-r border-border/50 flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden
+                    fixed lg:static inset-y-0 left-0 z-50 bg-surface border-r border-border flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden
                     ${isSidebarCollapsed ? 'lg:w-20' : 'lg:w-64'}
                     w-72 max-w-[85vw]
                     ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}
@@ -130,15 +132,15 @@ export const AdminDashboard = () => {
                                 onClick={() => setActiveTab(item.id)}
                                 title={item.label}
                                 className={`
-                                    w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-xs font-semibold transition-all group overflow-hidden
+                                    w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors group overflow-hidden
                                     ${isActive
-                                        ? 'gossip-brand-gradient text-white shadow-liquid'
+                                        ? 'bg-primary text-primary-foreground font-semibold'
                                         : 'text-text-2 hover:bg-surface-elevated hover:text-text-1'
                                     }
                                     ${isSidebarCollapsed ? 'lg:justify-center lg:px-0' : ''}
                                 `}
                             >
-                                <Icon size={18} className={`shrink-0 ${isActive ? 'text-white' : 'text-slate-500 group-hover:text-slate-800 dark:group-hover:text-slate-200'}`} />
+                                <Icon size={17} strokeWidth={1.8} className={`shrink-0 ${isActive ? 'text-primary-foreground' : 'text-text-2 group-hover:text-text-1'}`} />
                                 <span className={`truncate ${isSidebarCollapsed ? 'lg:hidden' : 'inline'}`}>
                                     {item.label}
                                 </span>
@@ -176,7 +178,7 @@ export const AdminDashboard = () => {
             {/* Main Content Area */}
             <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
                 {/* Top Enterprise Header Bar */}
-                <header className="h-16 glass border-b border-border/50 px-3 sm:px-4 md:px-6 flex items-center justify-between shrink-0 overflow-hidden w-full">
+                <header className="h-16 bg-surface border-b border-border px-3 sm:px-4 md:px-6 flex items-center justify-between shrink-0 overflow-hidden w-full">
                     {/* Left side: Mobile menu toggle, collapse toggle, breadcrumb / title */}
                     <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                         {/* Mobile Drawer Trigger (Visible < lg) */}
@@ -254,6 +256,7 @@ export const AdminDashboard = () => {
                 {/* Viewport Content */}
                 <main className="flex-1 overflow-hidden relative w-full">
                     {activeTab === 'overview' && <AdminOverview />}
+                    {activeTab === 'diagnostics' && <CallingDiagnostics />}
                     {activeTab === 'registry' && <UserRegistry key={registryRefreshKey} onOpenDossier={setSelectedUserDossier} />}
                     {activeTab === 'moderation' && <ModerationQueue />}
                     {activeTab === 'conversations' && <ConversationModeration />}

@@ -90,7 +90,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         sendWebPush: options.sendWebPush,
     });
     const chatService = createChatService(chatsRepo, pushService);
-    const adminService = createAdminService(adminRepo, supabase);
 
     // Root Liveness Probe (matches Dockerfile / Render / Koyeb health checks)
     const healthController = createHealthController(appConfig, supabase);
@@ -107,6 +106,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         });
         await wsGateway.register(app);
     }
+
+    const adminService = createAdminService(adminRepo, supabase, {
+        getWsMetrics: () =>
+            wsGateway
+                ? wsGateway.getMetrics()
+                : { connectedUsers: 0, activeSockets: 0, status: 'disabled' },
+    });
 
     const callService = createCallService({
         callsRepo,

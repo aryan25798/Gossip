@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
-import { IoArrowBack, IoAdd, IoCamera, IoPencil, IoChevronDown, IoChevronUp } from "react-icons/io5";
+import { ArrowLeft as IoArrowBack, Plus as IoAdd, Camera as IoCamera, Pencil as IoPencil, ChevronDown as IoChevronDown, ChevronUp as IoChevronUp } from "lucide-react";
 import { useStatus } from "../contexts/StatusContext";
 import { Avatar } from "../components/ui/Avatar";
 import StatusViewer from "../components/status/StatusViewer";

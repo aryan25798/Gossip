@@ -109,6 +109,22 @@ export class WebSocketGateway {
         return false;
     }
 
+    public getMetrics(): { connectedUsers: number; activeSockets: number; status: 'operational' } {
+        let connectedUsers = 0;
+        let activeSockets = 0;
+        for (const sockets of this.userSockets.values()) {
+            let userActive = 0;
+            for (const ws of sockets) {
+                if (ws.readyState === 1) userActive += 1;
+            }
+            if (userActive > 0) {
+                connectedUsers += 1;
+                activeSockets += userActive;
+            }
+        }
+        return { connectedUsers, activeSockets, status: 'operational' };
+    }
+
     async register(app: FastifyInstance): Promise<void> {
         await app.register(websocket);
 

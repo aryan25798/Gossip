@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { summarizeChat, AiUnconfiguredError } from '../services/AIAgentService';
-import { FaTimes, FaBell, FaBellSlash, FaTrash, FaChevronRight, FaStar, FaShieldAlt, FaFileAlt, FaExternalLinkAlt, FaEnvelope, FaBan, FaArrowLeft, FaPhone, FaUserMinus, FaUserPlus, FaUserClock, FaUserCheck, FaSignOutAlt, FaSearch } from 'react-icons/fa';
+import { X as FaTimes, Bell as FaBell, BellOff as FaBellSlash, Trash2 as FaTrash, ChevronRight as FaChevronRight, Star as FaStar, Shield as FaShieldAlt, FileText as FaFileAlt, ExternalLink as FaExternalLinkAlt, Mail as FaEnvelope, Ban as FaBan, ArrowLeft as FaArrowLeft, Phone as FaPhone, UserMinus as FaUserMinus, UserPlus as FaUserPlus, UserCog as FaUserClock, UserCheck as FaUserCheck, LogOut as FaSignOutAlt, Search as FaSearch } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../supabase';
 import { clearChat, hideChat, toggleMuteChat, listStarredMessages, unstarMessage } from '../services/chatService';

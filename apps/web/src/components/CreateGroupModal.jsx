@@ -3,7 +3,7 @@ import { supabase } from "../supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { useFriend } from "../contexts/FriendContext";
 import { chatService } from "../services/chatService";
-import { FaTimes, FaCheck, FaSearch, FaUsers } from "react-icons/fa";
+import { X as FaTimes, Check as FaCheck, Search as FaSearch, Users as FaUsers } from "lucide-react";
 import { Button } from "./ui/Button";
 import { Avatar } from "./ui/Avatar";
 import { Input } from "./ui/Input";

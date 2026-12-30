@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { FaTimes, FaPaperPlane, FaImage } from 'react-icons/fa';
-import { IoText, IoColorPalette, IoLockClosed, IoPeople } from 'react-icons/io5';
+import { X as FaTimes, Send as FaPaperPlane, Image as FaImage, Type as IoText, Palette as IoColorPalette, Lock as IoLockClosed, Users as IoPeople } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { useAuth } from '../../contexts/AuthContext';
 import { postStatus } from '../../services/statusService';

@@ -8,7 +8,7 @@ import { searchUsersPaged } from "../services/userService";
 import { chatService, listArchivedChats, searchGlobalMessages } from "../services/chatService";
 import { useFriend } from "../contexts/FriendContext";
 import { useChat } from "../contexts/ChatContext";
-import { IoPersonAdd } from "react-icons/io5";
+import { UserPlus as IoPersonAdd } from "lucide-react";
 import { Virtuoso } from "react-virtuoso";
 import { cn } from "../lib/utils";
 import { MessageSquare, Archive } from "lucide-react";

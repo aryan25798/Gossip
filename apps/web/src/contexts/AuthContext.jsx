@@ -55,7 +55,7 @@ export function AuthProvider({ children }) {
                 email: authUser.email,
                 displayName: profile?.display_name || authUser.user_metadata?.displayName || authUser.email?.split('@')[0],
                 photoURL: activePhoto,
-                aboutStatus: profile?.about_status || 'Hey there! I am using NovaChat.',
+                aboutStatus: profile?.about_status || 'Hey there! I am using Gossip.',
                 role: profile?.role || 'user',
                 isBanned: Boolean(profile?.is_banned),
                 isAdmin,
@@ -66,7 +66,7 @@ export function AuthProvider({ children }) {
             setCurrentUser(mergedUser);
         } catch (err) {
             console.error('[AuthContext] Failed to sync user data:', err);
-            setConnectionError(err?.message || 'Unable to reach NovaChat backend.');
+            setConnectionError(err?.message || 'Unable to reach Gossip backend.');
         } finally {
             setLoading(false);
         }

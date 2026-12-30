@@ -1,6 +1,6 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { IoArrowBack, IoCall } from "react-icons/io5";
+import { ArrowLeft as IoArrowBack, Phone as IoCall } from "lucide-react";
 import CallHistory from "../components/CallHistory";
 import { LiquidIcon } from "../components/ui/LiquidIcon";
 
