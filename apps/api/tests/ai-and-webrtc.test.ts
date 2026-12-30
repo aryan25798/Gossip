@@ -89,11 +89,10 @@ describe('AI (Gemini) and WebRTC API integration', () => {
                 headers: { authorization: 'Bearer valid-user-token' },
             });
             assert.equal(statusRes.statusCode, 200);
-            assert.deepEqual(statusRes.json().data, {
-                configured: false,
-                provider: 'gemini',
-                model: 'gemini-2.5-flash',
-            });
+            assert.equal(statusRes.json().data.configured, false);
+            assert.equal(statusRes.json().data.provider, null);
+            assert.equal(statusRes.json().data.providers.openai.configured, false);
+            assert.equal(statusRes.json().data.providers.gemini.configured, false);
 
             const summarizeRes = await app.inject({
                 method: 'POST',

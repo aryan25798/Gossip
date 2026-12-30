@@ -30,6 +30,8 @@ export function createHealthController(config: AppConfig, supabase: SupabaseBack
                         supabaseApiReachable: connectivity.supabaseApi,
                         postgresPoolReachable: connectivity.postgresPool,
                         geminiConfigured: config.geminiConfigured,
+                        openaiConfigured: config.openaiConfigured,
+                        aiConfigured: config.aiConfigured,
                         meteredConfigured: config.meteredConfigured,
                     },
                     timestamp: new Date().toISOString(),

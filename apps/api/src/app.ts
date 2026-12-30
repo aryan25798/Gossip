@@ -11,6 +11,7 @@ import { createNotificationsRepository } from './repositories/notifications.repo
 import { createStatusesRepository } from './repositories/statuses.repo.js';
 import { createAdminRepository } from './repositories/admin.repo.js';
 import { createCallsRepository } from './repositories/calls.repo.js';
+import { createAiRepository } from './repositories/ai.repo.js';
 
 import { createAiService } from './services/ai.service.js';
 import { createWebRtcService } from './services/webrtc.service.js';
@@ -68,6 +69,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const statusesRepo = createStatusesRepository(supabase);
     const adminRepo = createAdminRepository(supabase);
     const callsRepo = createCallsRepository(supabase);
+    const aiRepo = createAiRepository(supabase);
 
     // Auth & RBAC Middleware
     const { authenticate, requireAdmin, requireSuperAdmin } = buildAuthMiddleware({
@@ -76,7 +78,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
 
     // Domain Services
-    const aiService = createAiService({ config: appConfig, fetchFn });
+    const aiService = createAiService({ config: appConfig, fetchFn, aiRepo });
     const webRtcService = createWebRtcService(appConfig, fetchFn);
     const mediaService = createMediaService({
         supabase,

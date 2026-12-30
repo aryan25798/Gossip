@@ -1,12 +1,38 @@
 import { apiRequest, ApiClientError, isApiConfigured } from '../lib/apiClient';
+import { supabase } from '../supabase';
 
+export type AiProviderId = 'openai' | 'gemini';
+export type AiProviderPreference = 'auto' | AiProviderId;
 export type AiAssistMode = 'rewrite' | 'tone' | 'translate' | 'explain' | 'action_items' | 'draft_reply';
+
+export interface AiProviderStatus {
+    id: AiProviderId;
+    configured: boolean;
+    enabled: boolean;
+    defaultModel: string;
+    source: 'platform' | 'user' | 'none';
+}
 
 export interface AiStatus {
     configured: boolean;
-    provider: 'gemini';
-    model?: string;
+    provider: AiProviderId | null;
+    model?: string | null;
+    defaultProvider?: AiProviderPreference;
+    fallbackEnabled?: boolean;
+    providers?: Partial<Record<AiProviderId, AiProviderStatus>>;
+    features?: Record<string, boolean>;
     reason?: string;
+}
+
+export interface AiStreamEvent {
+    type: 'request_started' | 'response_started' | 'text_delta' | 'usage' | 'completed' | 'failed' | 'cancelled';
+    delta?: string;
+    content?: string;
+    provider?: AiProviderId;
+    model?: string;
+    fallbackUsed?: boolean;
+    code?: string;
+    message?: string;
 }
 
 export class AiUnconfiguredError extends Error {
@@ -42,7 +68,7 @@ export async function getAiStatus(): Promise<AiStatus> {
     if (!isApiConfigured) {
         return {
             configured: false,
-            provider: 'gemini',
+            provider: null,
             reason: 'AI features are currently offline.',
         };
     }
@@ -56,19 +82,22 @@ export async function getAiStatus(): Promise<AiStatus> {
             cachedAiStatus = { configured: false, checkedAt: Date.now() };
             return {
                 configured: false,
-                provider: 'gemini',
+                provider: null,
                 reason: 'AI assistant is temporarily unavailable.',
             };
         }
         return {
             configured: false,
-            provider: 'gemini',
+            provider: null,
             reason: 'Unable to reach AI assistant right now.',
         };
     }
 }
 
-export async function summarizeChat(messages: InputMessageLike[]): Promise<string> {
+export async function summarizeChat(
+    messages: InputMessageLike[],
+    opts: { provider?: AiProviderPreference; model?: string } = {}
+): Promise<string> {
     const normalized = normalizeMessages(messages);
     if (normalized.length === 0) {
         return 'No text messages available to summarize.';
@@ -81,7 +110,7 @@ export async function summarizeChat(messages: InputMessageLike[]): Promise<strin
     try {
         const res = await apiRequest<{ summary: string }>('/ai/summarize', {
             method: 'POST',
-            body: { messages: normalized },
+            body: { messages: normalized, provider: opts.provider, model: opts.model },
         });
         return res.summary;
     } catch (err) {
@@ -92,7 +121,10 @@ export async function summarizeChat(messages: InputMessageLike[]): Promise<strin
     }
 }
 
-export async function getSmartReplies(messages: InputMessageLike[]): Promise<string[]> {
+export async function getSmartReplies(
+    messages: InputMessageLike[],
+    opts: { provider?: AiProviderPreference } = {}
+): Promise<string[]> {
     const normalized = normalizeMessages(messages);
     if (normalized.length === 0 || !isApiConfigured) {
         return [];
@@ -108,7 +140,7 @@ export async function getSmartReplies(messages: InputMessageLike[]): Promise<str
 
         const res = await apiRequest<{ suggestions: string[] }>('/ai/smart-replies', {
             method: 'POST',
-            body: { messages: normalized },
+            body: { messages: normalized, provider: opts.provider },
         });
         return Array.isArray(res.suggestions) ? res.suggestions : [];
     } catch {
@@ -116,7 +148,11 @@ export async function getSmartReplies(messages: InputMessageLike[]): Promise<str
     }
 }
 
-export async function callAIAgent(prompt: string, history: InputMessageLike[] = []): Promise<string> {
+export async function callAIAgent(
+    prompt: string,
+    history: InputMessageLike[] = [],
+    opts: { provider?: AiProviderPreference; model?: string } = {}
+): Promise<string> {
     if (!isApiConfigured) {
         throw new AiUnconfiguredError('AI assistant is currently unavailable.');
     }
@@ -127,6 +163,8 @@ export async function callAIAgent(prompt: string, history: InputMessageLike[] = 
             body: {
                 prompt: prompt.trim(),
                 history: normalizeMessages(history),
+                provider: opts.provider,
+                model: opts.model,
             },
         });
         return res.reply;
@@ -138,6 +176,66 @@ export async function callAIAgent(prompt: string, history: InputMessageLike[] = 
     }
 }
 
+export async function streamAiChat(
+    params: {
+        prompt: string;
+        history?: InputMessageLike[];
+        provider?: AiProviderPreference;
+        model?: string;
+        signal?: AbortSignal;
+    },
+    onEvent: (event: AiStreamEvent) => void
+): Promise<void> {
+    if (!isApiConfigured) {
+        throw new AiUnconfiguredError('AI assistant is currently unavailable.');
+    }
+
+    const baseUrl = String(import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+    const { data: { session } } = await supabase.auth.getSession();
+    const token = session?.access_token;
+
+    const response = await fetch(`${baseUrl}/api/v1/ai/chat/stream`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+            prompt: params.prompt.trim(),
+            history: normalizeMessages(params.history || []),
+            provider: params.provider,
+            model: params.model,
+        }),
+        signal: params.signal,
+    });
+
+    if (!response.ok || !response.body) {
+        throw new Error(`AI streaming failed (HTTP ${response.status})`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            try {
+                const event = JSON.parse(trimmed.slice(5).trim()) as AiStreamEvent;
+                onEvent(event);
+            } catch {
+                // Ignore partial frames
+            }
+        }
+    }
+}
+
 export interface AiAssistParams {
     mode: AiAssistMode;
     text?: string;
@@ -145,6 +243,8 @@ export interface AiAssistParams {
     targetLanguage?: string;
     conversationId?: string;
     messages?: InputMessageLike[];
+    provider?: AiProviderPreference;
+    model?: string;
 }
 
 export async function assistWithAi(params: AiAssistParams): Promise<string> {
@@ -162,6 +262,8 @@ export async function assistWithAi(params: AiAssistParams): Promise<string> {
                 targetLanguage: params.targetLanguage || undefined,
                 conversationId: params.conversationId || undefined,
                 messages: params.messages ? normalizeMessages(params.messages) : undefined,
+                provider: params.provider,
+                model: params.model,
             },
         });
         return res.result;
@@ -173,7 +275,11 @@ export async function assistWithAi(params: AiAssistParams): Promise<string> {
     }
 }
 
-export async function transcribeAudio(audioUrl: string, conversationId?: string): Promise<string> {
+export async function transcribeAudio(
+    audioUrl: string,
+    conversationId?: string,
+    provider?: AiProviderPreference
+): Promise<string> {
     if (!audioUrl) {
         throw new Error('Audio URL is required.');
     }
@@ -187,6 +293,7 @@ export async function transcribeAudio(audioUrl: string, conversationId?: string)
             body: {
                 audioUrl,
                 conversationId: conversationId || undefined,
+                provider,
             },
         });
         return res.transcript || '';

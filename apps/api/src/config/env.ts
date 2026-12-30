@@ -23,6 +23,17 @@ const EnvSchema = z.object({
     DATABASE_URL: z.string().trim().optional().default(''),
     GEMINI_API_KEY: z.string().trim().optional().default(''),
     GEMINI_MODEL: z.string().trim().min(1).default('gemini-2.5-flash'),
+    OPENAI_API_KEY: z.string().trim().optional().default(''),
+    OPENAI_MODEL: z.string().trim().min(1).default('gpt-4o-mini'),
+    OPENAI_IMAGE_MODEL: z.string().trim().min(1).default('gpt-image-1'),
+    OPENAI_TRANSCRIBE_MODEL: z.string().trim().min(1).default('gpt-4o-mini-transcribe'),
+    AI_DEFAULT_PROVIDER: z.enum(['auto', 'openai', 'gemini']).default('auto'),
+    AI_FALLBACK_ENABLED: z
+        .union([z.boolean(), z.string()])
+        .optional()
+        .default(true)
+        .transform((v) => (typeof v === 'boolean' ? v : v.toLowerCase() !== 'false' && v !== '0')),
+    AI_CREDENTIALS_ENCRYPTION_KEY: z.string().trim().optional().default(''),
     METERED_DOMAIN: z.string().trim().optional().default(''),
     METERED_API_KEY: z.string().trim().optional().default(''),
     TURN_SERVER_URL: z.string().trim().optional().default(''),
@@ -49,6 +60,13 @@ export interface AppConfig {
     databaseUrl: string;
     geminiApiKey: string;
     geminiModel: string;
+    openaiApiKey: string;
+    openaiModel: string;
+    openaiImageModel: string;
+    openaiTranscribeModel: string;
+    aiDefaultProvider: 'auto' | 'openai' | 'gemini';
+    aiFallbackEnabled: boolean;
+    aiCredentialsEncryptionKey: string;
     meteredDomain: string;
     meteredApiKey: string;
     turnServerUrl: string;
@@ -64,6 +82,8 @@ export interface AppConfig {
     logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
     supabaseConfigured: boolean;
     geminiConfigured: boolean;
+    openaiConfigured: boolean;
+    aiConfigured: boolean;
     meteredConfigured: boolean;
     vapidConfigured: boolean;
 }
@@ -82,6 +102,8 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
 
     const supabaseConfigured = Boolean(supabaseUrl && supabaseServiceRoleKey);
     const geminiConfigured = Boolean(parsed.GEMINI_API_KEY);
+    const openaiConfigured = Boolean(parsed.OPENAI_API_KEY);
+    const aiConfigured = geminiConfigured || openaiConfigured;
     const meteredConfigured = Boolean(parsed.METERED_DOMAIN && parsed.METERED_API_KEY);
     const vapidConfigured = Boolean(parsed.VAPID_PUBLIC_KEY && parsed.VAPID_PRIVATE_KEY);
 
@@ -100,6 +122,13 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
         databaseUrl: parsed.DATABASE_URL,
         geminiApiKey: parsed.GEMINI_API_KEY,
         geminiModel: parsed.GEMINI_MODEL,
+        openaiApiKey: parsed.OPENAI_API_KEY,
+        openaiModel: parsed.OPENAI_MODEL,
+        openaiImageModel: parsed.OPENAI_IMAGE_MODEL,
+        openaiTranscribeModel: parsed.OPENAI_TRANSCRIBE_MODEL,
+        aiDefaultProvider: parsed.AI_DEFAULT_PROVIDER,
+        aiFallbackEnabled: parsed.AI_FALLBACK_ENABLED,
+        aiCredentialsEncryptionKey: parsed.AI_CREDENTIALS_ENCRYPTION_KEY,
         meteredDomain: parsed.METERED_DOMAIN,
         meteredApiKey: parsed.METERED_API_KEY,
         turnServerUrl: parsed.TURN_SERVER_URL,
@@ -115,6 +144,8 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
         logLevel: parsed.LOG_LEVEL || (parsed.NODE_ENV === 'test' ? 'silent' : 'info'),
         supabaseConfigured,
         geminiConfigured,
+        openaiConfigured,
+        aiConfigured,
         meteredConfigured,
         vapidConfigured,
     };

@@ -28,6 +28,16 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: AI_DEFAULT_PROVIDER
+        value: auto
+      - key: AI_FALLBACK_ENABLED
+        value: "true"
+      - key: AI_CREDENTIALS_ENCRYPTION_KEY
+        sync: false
       - key: METERED_DOMAIN
         sync: false
       - key: METERED_API_KEY
