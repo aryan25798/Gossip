@@ -328,14 +328,14 @@ export function createChatService(chatsRepo: ChatsRepository, pushService?: Push
             return { conversationId, left: true };
         },
 
-        async searchMessages(conversationId: string, userId: string, query: string, limit = 30) {
+        async searchMessages(conversationId: string, userId: string, query: string, limit = 30, type?: string) {
             await assertMember(conversationId, userId);
-            const messages = await chatsRepo.searchMessages(conversationId, userId, query, limit);
+            const messages = await chatsRepo.searchMessages(conversationId, userId, query, limit, type);
             return { messages };
         },
 
-        async searchGlobalMessages(userId: string, query: string, limit = 25) {
-            const messages = await chatsRepo.searchGlobalMessages(userId, query, limit);
+        async searchGlobalMessages(userId: string, query: string, limit = 25, type?: string) {
+            const messages = await chatsRepo.searchGlobalMessages(userId, query, limit, type);
             return { messages };
         },
 
@@ -364,6 +364,104 @@ export function createChatService(chatsRepo: ChatsRepository, pushService?: Push
             if (conversationId) await assertMember(conversationId, userId);
             const messages = await chatsRepo.listStarredMessages(userId, conversationId);
             return { messages };
+        },
+
+        async setDisappearingTtl(conversationId: string, userId: string, ttlSeconds: number) {
+            const allowed = new Set([0, 86400, 604800, 2592000]);
+            if (!allowed.has(ttlSeconds)) {
+                throw new BadRequestError('Unsupported disappearing messages duration', 'INVALID_TTL');
+            }
+            const conv = await chatsRepo.findConversationById(conversationId);
+            if (!conv) {
+                throw new NotFoundError('Conversation not found', 'CHAT_NOT_FOUND');
+            }
+            const role = await assertMember(conversationId, userId);
+            if (conv.type === 'group' && role !== 'admin' && role !== 'owner') {
+                throw new ForbiddenError('Only group admins or owners can change disappearing messages', 'GROUP_ADMIN_REQUIRED');
+            }
+
+            const result = await chatsRepo.setDisappearingTtl(conversationId, ttlSeconds);
+            if (result.supported) {
+                const label =
+                    ttlSeconds === 0
+                        ? 'turned off disappearing messages'
+                        : ttlSeconds === 86400
+                        ? 'set disappearing messages to 24 hours'
+                        : ttlSeconds === 604800
+                        ? 'set disappearing messages to 7 days'
+                        : 'set disappearing messages to 30 days';
+                await chatsRepo.createMessage({
+                    conversationId,
+                    senderId: userId,
+                    content: `You ${label}.`,
+                    messageType: 'system',
+                });
+            }
+            return result;
+        },
+
+        async createPoll(
+            conversationId: string,
+            userId: string,
+            input: { question: string; options: string[]; allowMultiple?: boolean }
+        ) {
+            await assertMember(conversationId, userId);
+            const question = input.question.trim();
+            const cleanOptions = Array.from(new Set(input.options.map((o) => o.trim()).filter(Boolean)));
+            if (!question) {
+                throw new BadRequestError('Poll question is required', 'INVALID_POLL');
+            }
+            if (cleanOptions.length < 2 || cleanOptions.length > 6) {
+                throw new BadRequestError('Polls must have between 2 and 6 unique options', 'INVALID_POLL_OPTIONS');
+            }
+            return chatsRepo.createPoll({
+                conversationId,
+                createdBy: userId,
+                question,
+                options: cleanOptions,
+                allowMultiple: Boolean(input.allowMultiple),
+            });
+        },
+
+        async listPolls(conversationId: string, userId: string) {
+            await assertMember(conversationId, userId);
+            const polls = await chatsRepo.listPolls(conversationId, userId);
+            return { polls };
+        },
+
+        async votePoll(conversationId: string, pollId: string, userId: string, optionId: string) {
+            await assertMember(conversationId, userId);
+            const pollRow = await chatsRepo.findPollById(conversationId, pollId);
+            if (!pollRow) {
+                throw new NotFoundError('Poll not found', 'POLL_NOT_FOUND');
+            }
+            if (pollRow.is_closed) {
+                throw new BadRequestError('This poll is closed', 'POLL_CLOSED');
+            }
+            const rawOptions = Array.isArray(pollRow.options) ? (pollRow.options as Array<{ id: string }>) : [];
+            if (!rawOptions.some((o) => o.id === optionId)) {
+                throw new BadRequestError('Invalid poll option', 'INVALID_OPTION');
+            }
+            const poll = await chatsRepo.togglePollVote(pollRow, userId, optionId);
+            return { poll };
+        },
+
+        async closePoll(conversationId: string, pollId: string, userId: string) {
+            const role = await assertMember(conversationId, userId);
+            const pollRow = await chatsRepo.findPollById(conversationId, pollId);
+            if (!pollRow) {
+                throw new NotFoundError('Poll not found', 'POLL_NOT_FOUND');
+            }
+            const isCreator = String(pollRow.created_by) === userId;
+            if (!isCreator && role !== 'admin' && role !== 'owner') {
+                throw new ForbiddenError('Only the poll creator or a group admin can close this poll', 'POLL_CLOSE_FORBIDDEN');
+            }
+            const poll = await chatsRepo.closePoll(pollRow, userId);
+            return { poll };
+        },
+
+        async reapExpiredMessages() {
+            return chatsRepo.reapExpiredMessages();
         },
 
         async reportMessage(

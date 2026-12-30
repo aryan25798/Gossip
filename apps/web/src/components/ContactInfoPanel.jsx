@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { summarizeChat, AiUnconfiguredError } from '../services/AIAgentService';
-import { X as FaTimes, Bell as FaBell, BellOff as FaBellSlash, Trash2 as FaTrash, ChevronRight as FaChevronRight, Star as FaStar, Shield as FaShieldAlt, FileText as FaFileAlt, ExternalLink as FaExternalLinkAlt, Mail as FaEnvelope, Ban as FaBan, ArrowLeft as FaArrowLeft, Phone as FaPhone, UserMinus as FaUserMinus, UserPlus as FaUserPlus, UserCog as FaUserClock, UserCheck as FaUserCheck, LogOut as FaSignOutAlt, Search as FaSearch } from 'lucide-react';
+import { X as FaTimes, Bell as FaBell, BellOff as FaBellSlash, Trash2 as FaTrash, ChevronRight as FaChevronRight, Star as FaStar, Shield as FaShieldAlt, FileText as FaFileAlt, ExternalLink as FaExternalLinkAlt, Mail as FaEnvelope, Ban as FaBan, ArrowLeft as FaArrowLeft, Phone as FaPhone, UserMinus as FaUserMinus, UserPlus as FaUserPlus, UserCog as FaUserClock, UserCheck as FaUserCheck, LogOut as FaSignOutAlt, Search as FaSearch, Timer } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '../supabase';
-import { clearChat, hideChat, toggleMuteChat, listStarredMessages, unstarMessage } from '../services/chatService';
+import { clearChat, hideChat, toggleMuteChat, listStarredMessages, unstarMessage, setDisappearingTtl } from '../services/chatService';
 import { useAuth } from '../contexts/AuthContext';
 import { useFriend } from '../contexts/FriendContext';
 import { useChat } from '../contexts/ChatContext';
@@ -80,10 +80,31 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
     const { refreshChats } = useChat() || {};
     const myUid = currentUser?.uid || currentUser?.id;
     const [isMuted, setIsMuted] = useState(Boolean(chat?.isMuted));
+    const [disappearingTtl, setDisappearingTtlState] = useState(Number(chat?.disappearingTtlSeconds || 0));
 
     useEffect(() => {
         setIsMuted(Boolean(chat?.isMuted));
-    }, [chat?.id, chat?.isMuted]);
+        setDisappearingTtlState(Number(chat?.disappearingTtlSeconds || 0));
+    }, [chat?.id, chat?.isMuted, chat?.disappearingTtlSeconds]);
+
+    const handleDisappearingChange = async (nextTtl) => {
+        if (!chat?.id) return;
+        const prev = disappearingTtl;
+        setDisappearingTtlState(nextTtl);
+        try {
+            const res = await setDisappearingTtl(chat.id, nextTtl);
+            if (!res?.supported) {
+                setDisappearingTtlState(prev);
+                toast.error('Run migration 0006 in Supabase to enable disappearing messages.');
+                return;
+            }
+            toast.success(nextTtl === 0 ? 'Disappearing messages turned off' : 'Disappearing messages updated');
+            refreshChats?.();
+        } catch (err) {
+            setDisappearingTtlState(prev);
+            toast.error(err?.message || 'Unable to update disappearing messages');
+        }
+    };
 
     const [allMessages, setAllMessages] = useState([]);
     const [summary, setSummary] = useState('');
@@ -621,6 +642,29 @@ export default function ContactInfoPanel({ user, chat, onClose, isOpen }) {
                                         </div>
                                         <FaChevronRight className="text-text-2 text-xs" />
                                     </button>
+
+                                    <div className="w-full flex items-center justify-between p-3 sm:p-4 border-b border-border/30 gap-3">
+                                        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                                            <div className="w-8 h-8 rounded-full bg-surface flex items-center justify-center text-text-2 shrink-0">
+                                                <Timer className="w-4 h-4" />
+                                            </div>
+                                            <div className="min-w-0">
+                                                <span className="text-text-1 text-[14px] sm:text-[15px] block">Disappearing Messages</span>
+                                                <span className="text-[11px] text-text-2 block">Auto-delete new messages after</span>
+                                            </div>
+                                        </div>
+                                        <select
+                                            aria-label="Disappearing messages duration"
+                                            value={disappearingTtl}
+                                            onChange={(e) => handleDisappearingChange(Number(e.target.value))}
+                                            className="px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-border text-xs text-text-1 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                                        >
+                                            <option value={0}>Off</option>
+                                            <option value={86400}>24 hours</option>
+                                            <option value={604800}>7 days</option>
+                                            <option value={2592000}>30 days</option>
+                                        </select>
+                                    </div>
 
                                     <button className="w-full flex items-center justify-between p-3 sm:p-4 hover:bg-surface-elevated transition-colors border-b border-border/30 cursor-pointer" onClick={handleToggleMute}>
                                         <div className="flex items-center gap-3 sm:gap-4">

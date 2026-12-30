@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Smile, Paperclip, Mic, Send, X, Trash2, Square } from "lucide-react";
+import { Smile, Paperclip, Mic, Send, X, Trash2, Square, BarChart3 } from "lucide-react";
+import { PollCreatorModal } from "./PollCreatorModal";
 import { motion, AnimatePresence } from "framer-motion";
 import toast from "react-hot-toast";
 import { Button } from "../ui/Button";
@@ -50,6 +51,7 @@ export function MessageInput({
     const [suggestions, setSuggestions] = useState([]);
     const [isSending, setIsSending] = useState(false);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+    const [showPollModal, setShowPollModal] = useState(false);
     const [isRecording, setIsRecording] = useState(false);
     const [recordingSec, setRecordingSec] = useState(0);
 
@@ -446,6 +448,19 @@ export function MessageInput({
                                         <input type="file" name="file-upload" id="file-upload" hidden onChange={handleFileUpload} />
                                     </div>
                                 </label>
+                                {chat?.id && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        title="Create poll"
+                                        aria-label="Create poll"
+                                        onClick={() => setShowPollModal(true)}
+                                        className="rounded-xl text-text-2 hover:text-primary transition-colors min-w-[36px] min-h-[36px] w-9 h-9 md:w-10 md:h-10 flex items-center justify-center"
+                                    >
+                                        <BarChart3 className="w-[17px] h-[17px]" />
+                                    </Button>
+                                )}
                             </div>
 
                             <form className="flex-1 flex flex-col gap-1 relative mb-0.5 min-w-0" onSubmit={onSubmit}>
@@ -513,6 +528,11 @@ export function MessageInput({
                     )}
                 </div>
             </div>
+            <PollCreatorModal
+                isOpen={showPollModal}
+                chatId={chat?.id}
+                onClose={() => setShowPollModal(false)}
+            />
         </div>
     );
 }

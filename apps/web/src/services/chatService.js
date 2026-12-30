@@ -1228,14 +1228,115 @@ export const toggleMuteChat = chatService.toggleMuteChat;
 export const markMessagesAsDelivered = chatService.markMessagesAsDelivered;
 export const markMessagesAsRead = chatService.markMessagesAsRead;
 
-export async function searchGlobalMessages(query, limit = 25) {
-    if (!query || !query.trim() || !isApiConfigured) return [];
+export async function searchGlobalMessages(query, limit = 25, type = 'all') {
+    if ((!query || !query.trim()) && (!type || type === 'all')) return [];
+    if (!isApiConfigured) return [];
     try {
-        const res = await apiRequest(`/chats/search?q=${encodeURIComponent(query.trim())}&limit=${limit}`);
+        const qs = new URLSearchParams({
+            q: (query || '').trim(),
+            limit: String(limit),
+            ...(type && type !== 'all' ? { type } : {}),
+        });
+        const res = await apiRequest(`/chats/search?${qs.toString()}`);
         return (res.messages || []).map((m) => formatMessage(m));
     } catch {
         return [];
     }
+}
+
+export async function setDisappearingTtl(chatId, ttlSeconds) {
+    if (!chatId) return { supported: false, ttlSeconds: 0 };
+    if (isApiConfigured) {
+        return apiRequest(`/chats/${chatId}/disappearing`, {
+            method: 'PATCH',
+            body: { ttlSeconds },
+        });
+    }
+    const { error } = await supabase
+        .from('conversations')
+        .update({ disappearing_ttl_seconds: ttlSeconds })
+        .eq('id', chatId);
+    if (error) return { supported: false, ttlSeconds: 0 };
+    return { supported: true, ttlSeconds };
+}
+
+export async function createPoll(chatId, { question, options, allowMultiple = false }) {
+    if (!chatId) throw new Error('Chat ID is required');
+    if (isApiConfigured) {
+        return apiRequest(`/chats/${chatId}/polls`, {
+            method: 'POST',
+            body: { question, options, allowMultiple },
+        });
+    }
+    throw new Error('Polls require the Gossip API backend.');
+}
+
+export async function getPollByMessageId(messageId, viewerUserId) {
+    if (!messageId) return null;
+    const { data: pollRow, error } = await supabase
+        .from('polls')
+        .select('*')
+        .eq('message_id', messageId)
+        .maybeSingle();
+    if (error || !pollRow) return null;
+
+    const { data: voteRows } = await supabase
+        .from('poll_votes')
+        .select('option_id, user_id')
+        .eq('poll_id', pollRow.id);
+
+    const votes = voteRows || [];
+    const options = (Array.isArray(pollRow.options) ? pollRow.options : []).map((opt) => ({
+        id: opt.id,
+        text: opt.text,
+        voteCount: votes.filter((v) => v.option_id === opt.id).length,
+    }));
+    return {
+        id: pollRow.id,
+        conversationId: pollRow.conversation_id,
+        messageId: pollRow.message_id,
+        createdBy: pollRow.created_by,
+        question: pollRow.question,
+        options,
+        allowMultiple: Boolean(pollRow.allow_multiple),
+        isClosed: Boolean(pollRow.is_closed),
+        totalVotes: votes.length,
+        myVotes: votes.filter((v) => v.user_id === viewerUserId).map((v) => v.option_id),
+        createdAt: pollRow.created_at,
+    };
+}
+
+export async function votePoll(chatId, pollId, optionId, viewerUserId) {
+    if (isApiConfigured && chatId && pollId) {
+        const res = await apiRequest(`/chats/${chatId}/polls/${pollId}/vote`, {
+            method: 'POST',
+            body: { optionId },
+        });
+        return res.poll;
+    }
+    if (!pollId || !viewerUserId) return null;
+    const { data: existing } = await supabase
+        .from('poll_votes')
+        .select('option_id')
+        .eq('poll_id', pollId)
+        .eq('user_id', viewerUserId);
+    const hasOption = (existing || []).some((v) => v.option_id === optionId);
+    if (hasOption) {
+        await supabase.from('poll_votes').delete().eq('poll_id', pollId).eq('user_id', viewerUserId).eq('option_id', optionId);
+    } else {
+        await supabase.from('poll_votes').insert({ poll_id: pollId, option_id: optionId, user_id: viewerUserId });
+    }
+    return null;
+}
+
+export async function closePoll(chatId, pollId) {
+    if (isApiConfigured && chatId && pollId) {
+        const res = await apiRequest(`/chats/${chatId}/polls/${pollId}/close`, {
+            method: 'POST',
+        });
+        return res.poll;
+    }
+    return null;
 }
 
 export async function listArchivedChats() {

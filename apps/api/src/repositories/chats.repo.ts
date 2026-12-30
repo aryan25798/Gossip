@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
-import type { ChatSummary, MessageItem, ParticipantRole, ParticipantSummary } from '@gossip/shared';
+import type { ChatSummary, MessageItem, ParticipantRole, ParticipantSummary, PollOption, PollSummary } from '@gossip/shared';
 import type { SupabaseBackend } from '../plugins/supabase.js';
 
 interface RawMediaMetadata {
@@ -39,6 +39,7 @@ function mapRawMessage(m: Record<string, unknown>, senderName?: string, senderPh
         pinnedAt: (m.pinned_at as string | null) || null,
         pinnedBy: (m.pinned_by as string | null) || null,
         deletedFor: Array.isArray(m.deleted_for) ? (m.deleted_for as string[]) : [],
+        expiresAt: (m.expires_at as string | null) || null,
         timestamp: String(m.created_at || new Date().toISOString()),
     };
 }
@@ -61,16 +62,38 @@ function escapeIlikePattern(input: string): string {
 
 export function createChatsRepository(supabase: SupabaseBackend) {
     return {
-        async findConversationById(conversationId: string): Promise<{ id: string; type: string; title: string | null } | null> {
+        async findConversationById(
+            conversationId: string
+        ): Promise<{ id: string; type: string; title: string | null; disappearingTtlSeconds?: number } | null> {
             const client = supabase.getAdminClient();
             const { data, error } = await client
                 .from('conversations')
-                .select('id, type, title')
+                .select('id, type, title, disappearing_ttl_seconds')
                 .eq('id', conversationId)
                 .maybeSingle();
 
-            if (error) throw error;
-            return data as { id: string; type: string; title: string | null } | null;
+            if (error) {
+                if (isMissingSchemaError(error)) {
+                    const fallback = await client
+                        .from('conversations')
+                        .select('id, type, title')
+                        .eq('id', conversationId)
+                        .maybeSingle();
+                    if (fallback.error) throw fallback.error;
+                    return fallback.data
+                        ? { ...(fallback.data as { id: string; type: string; title: string | null }), disappearingTtlSeconds: 0 }
+                        : null;
+                }
+                throw error;
+            }
+            if (!data) return null;
+            const row = data as { id: string; type: string; title: string | null; disappearing_ttl_seconds?: number };
+            return {
+                id: row.id,
+                type: row.type,
+                title: row.title,
+                disappearingTtlSeconds: Number(row.disappearing_ttl_seconds || 0),
+            };
         },
 
         async getParticipantRole(conversationId: string, userId: string): Promise<ParticipantRole | null> {
@@ -194,6 +217,7 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                     isPinned: Boolean(p.is_pinned),
                     isMuted: Boolean(p.is_muted),
                     isArchived: Boolean(p.is_archived),
+                    disappearingTtlSeconds: Number(conv.disappearing_ttl_seconds || 0),
                     currentUserRole:
                         p.role === 'owner' || p.role === 'admin' ? p.role : 'member',
                     chatRole,
@@ -324,10 +348,12 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             const { data, error } = await query;
             if (error) throw error;
 
+            const nowMs = Date.now();
             const rows = (data || []).reverse();
             const messages = rows
                 .map((m) => mapRawMessage(m as Record<string, unknown>))
-                .filter((m) => !viewerUserId || !m.deletedFor?.includes(viewerUserId));
+                .filter((m) => !viewerUserId || !m.deletedFor?.includes(viewerUserId))
+                .filter((m) => !m.expiresAt || new Date(m.expiresAt).getTime() > nowMs);
 
             const nextCursor = rows.length === safeLimit && rows[0]?.created_at
                 ? String(rows[0].created_at)
@@ -389,24 +415,53 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                       }
                     : null;
 
-            const { data, error } = await client
+            let expiresAt: string | null = null;
+            if (msgType !== 'system') {
+                try {
+                    const { data: convMeta } = await client
+                        .from('conversations')
+                        .select('disappearing_ttl_seconds')
+                        .eq('id', input.conversationId)
+                        .maybeSingle();
+                    const ttl = Number((convMeta as { disappearing_ttl_seconds?: number } | null)?.disappearing_ttl_seconds || 0);
+                    if (ttl > 0) {
+                        expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
+                    }
+                } catch {
+                    // Ignore missing column before migration 0006
+                }
+            }
+
+            const basePayload: Record<string, unknown> = {
+                conversation_id: input.conversationId,
+                sender_id: input.senderId,
+                client_message_id: clientMessageId,
+                content: cleanContent,
+                message_type: msgType,
+                media_url: input.mediaUrl || null,
+                media_metadata: mediaMetadata,
+                reply_to_id: input.replyToId || input.replyTo?.id || null,
+                reply_to: input.replyTo || null,
+                status: 'sent',
+                is_deleted: false,
+                reactions: {},
+            };
+
+            let { data, error } = await client
                 .from('messages')
-                .insert({
-                    conversation_id: input.conversationId,
-                    sender_id: input.senderId,
-                    client_message_id: clientMessageId,
-                    content: cleanContent,
-                    message_type: msgType,
-                    media_url: input.mediaUrl || null,
-                    media_metadata: mediaMetadata,
-                    reply_to_id: input.replyToId || input.replyTo?.id || null,
-                    reply_to: input.replyTo || null,
-                    status: 'sent',
-                    is_deleted: false,
-                    reactions: {},
-                })
+                .insert(expiresAt ? { ...basePayload, expires_at: expiresAt } : basePayload)
                 .select('*, users(display_name, avatar_url)')
                 .single();
+
+            if (error && expiresAt && isMissingSchemaError(error)) {
+                const retry = await client
+                    .from('messages')
+                    .insert(basePayload)
+                    .select('*, users(display_name, avatar_url)')
+                    .single();
+                data = retry.data;
+                error = retry.error;
+            }
 
             if (error) throw error;
 
@@ -701,17 +756,29 @@ export function createChatsRepository(supabase: SupabaseBackend) {
             return Boolean(data && data.length > 0);
         },
 
-        async searchMessages(conversationId: string, viewerUserId: string, rawQuery: string, limit = 30): Promise<MessageItem[]> {
+        async searchMessages(
+            conversationId: string,
+            viewerUserId: string,
+            rawQuery: string,
+            limit = 30,
+            messageType?: string
+        ): Promise<MessageItem[]> {
             const cleaned = rawQuery.trim();
-            if (!cleaned) return [];
-            const pattern = `%${escapeIlikePattern(cleaned)}%`;
+            if (!cleaned && (!messageType || messageType === 'all')) return [];
             const client = supabase.getAdminClient();
-            const { data, error } = await client
+            let query = client
                 .from('messages')
                 .select('*, users(id, display_name, avatar_url)')
                 .eq('conversation_id', conversationId)
-                .eq('is_deleted', false)
-                .ilike('content', pattern)
+                .eq('is_deleted', false);
+            if (messageType && messageType !== 'all') {
+                query = query.eq('message_type', messageType);
+            }
+            if (cleaned) {
+                const pattern = `%${escapeIlikePattern(cleaned)}%`;
+                query = query.ilike('content', pattern);
+            }
+            const { data, error } = await query
                 .order('created_at', { ascending: false })
                 .limit(limit);
             if (error) throw error;
@@ -720,9 +787,14 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 .filter((msg) => !(msg.deletedFor || []).includes(viewerUserId));
         },
 
-        async searchGlobalMessages(userId: string, rawQuery: string, limit = 25): Promise<Array<MessageItem & { conversationTitle?: string }>> {
+        async searchGlobalMessages(
+            userId: string,
+            rawQuery: string,
+            limit = 25,
+            messageType?: string
+        ): Promise<Array<MessageItem & { conversationTitle?: string }>> {
             const cleaned = rawQuery.trim();
-            if (!cleaned) return [];
+            if (!cleaned && (!messageType || messageType === 'all')) return [];
             const client = supabase.getAdminClient();
             const { data: myParts } = await client
                 .from('conversation_participants')
@@ -737,13 +809,19 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 if (c?.title) titleMap.set(String(p.conversation_id), c.title);
             }
 
-            const pattern = `%${escapeIlikePattern(cleaned)}%`;
-            const { data, error } = await client
+            let query = client
                 .from('messages')
                 .select('*, users(id, display_name, avatar_url)')
                 .in('conversation_id', convIds)
-                .eq('is_deleted', false)
-                .ilike('content', pattern)
+                .eq('is_deleted', false);
+            if (messageType && messageType !== 'all') {
+                query = query.eq('message_type', messageType);
+            }
+            if (cleaned) {
+                const pattern = `%${escapeIlikePattern(cleaned)}%`;
+                query = query.ilike('content', pattern);
+            }
+            const { data, error } = await query
                 .order('created_at', { ascending: false })
                 .limit(limit);
             if (error) throw error;
@@ -848,6 +926,194 @@ export function createChatsRepository(supabase: SupabaseBackend) {
                 }
             }
             return out;
+        },
+
+        async setDisappearingTtl(conversationId: string, ttlSeconds: number): Promise<{ supported: boolean; ttlSeconds: number }> {
+            const client = supabase.getAdminClient();
+            const { error } = await client
+                .from('conversations')
+                .update({ disappearing_ttl_seconds: ttlSeconds })
+                .eq('id', conversationId);
+            if (error) {
+                if (isMissingSchemaError(error)) return { supported: false, ttlSeconds: 0 };
+                throw error;
+            }
+            return { supported: true, ttlSeconds };
+        },
+
+        async reapExpiredMessages(): Promise<number> {
+            const client = supabase.getAdminClient();
+            const { data, error } = await client
+                .from('messages')
+                .delete()
+                .lte('expires_at', new Date().toISOString())
+                .select('id');
+            if (error) {
+                if (isMissingSchemaError(error)) return 0;
+                throw error;
+            }
+            return (data || []).length;
+        },
+
+        async buildPollSummary(pollRow: Record<string, unknown>, viewerUserId: string): Promise<PollSummary> {
+            const client = supabase.getAdminClient();
+            const pollId = String(pollRow.id);
+            const { data: voteRows } = await client
+                .from('poll_votes')
+                .select('option_id, user_id')
+                .eq('poll_id', pollId);
+
+            const votes = (voteRows || []) as Array<{ option_id: string; user_id: string }>;
+            const rawOptions = Array.isArray(pollRow.options)
+                ? (pollRow.options as Array<{ id: string; text: string }>)
+                : [];
+
+            const options: PollOption[] = rawOptions.map((opt) => {
+                const matching = votes.filter((v) => v.option_id === opt.id);
+                return {
+                    id: String(opt.id),
+                    text: String(opt.text),
+                    voteCount: matching.length,
+                };
+            });
+
+            const myVotes = votes.filter((v) => v.user_id === viewerUserId).map((v) => String(v.option_id));
+            return {
+                id: pollId,
+                conversationId: String(pollRow.conversation_id),
+                messageId: String(pollRow.message_id),
+                createdBy: String(pollRow.created_by),
+                question: String(pollRow.question),
+                options,
+                allowMultiple: Boolean(pollRow.allow_multiple),
+                isClosed: Boolean(pollRow.is_closed),
+                totalVotes: votes.length,
+                myVotes,
+                createdAt: String(pollRow.created_at || new Date().toISOString()),
+            };
+        },
+
+        async createPoll(input: {
+            conversationId: string;
+            createdBy: string;
+            question: string;
+            options: string[];
+            allowMultiple: boolean;
+        }): Promise<{ message: MessageItem; poll: PollSummary }> {
+            const client = supabase.getAdminClient();
+            const cleanQuestion = input.question.trim();
+            const optionObjects = input.options.map((text, idx) => ({
+                id: `opt_${idx + 1}`,
+                text: text.trim(),
+            }));
+
+            const { message } = await this.createMessage({
+                conversationId: input.conversationId,
+                senderId: input.createdBy,
+                content: cleanQuestion,
+                messageType: 'poll',
+            });
+
+            const { data: pollRow, error } = await client
+                .from('polls')
+                .insert({
+                    conversation_id: input.conversationId,
+                    message_id: message.id,
+                    created_by: input.createdBy,
+                    question: cleanQuestion,
+                    options: optionObjects,
+                    allow_multiple: input.allowMultiple,
+                    is_closed: false,
+                })
+                .select('*')
+                .single();
+
+            if (error) throw error;
+            const poll = await this.buildPollSummary(pollRow as Record<string, unknown>, input.createdBy);
+            return { message: { ...message, poll }, poll };
+        },
+
+        async listPolls(conversationId: string, viewerUserId: string): Promise<PollSummary[]> {
+            const client = supabase.getAdminClient();
+            const { data, error } = await client
+                .from('polls')
+                .select('*')
+                .eq('conversation_id', conversationId)
+                .order('created_at', { ascending: false })
+                .limit(50);
+            if (error) {
+                if (isMissingSchemaError(error)) return [];
+                throw error;
+            }
+            const out: PollSummary[] = [];
+            for (const row of data || []) {
+                out.push(await this.buildPollSummary(row as Record<string, unknown>, viewerUserId));
+            }
+            return out;
+        },
+
+        async findPollById(conversationId: string, pollId: string): Promise<Record<string, unknown> | null> {
+            const client = supabase.getAdminClient();
+            const { data, error } = await client
+                .from('polls')
+                .select('*')
+                .eq('id', pollId)
+                .eq('conversation_id', conversationId)
+                .maybeSingle();
+            if (error) throw error;
+            return (data as Record<string, unknown> | null);
+        },
+
+        async togglePollVote(pollRow: Record<string, unknown>, userId: string, optionId: string): Promise<PollSummary> {
+            const client = supabase.getAdminClient();
+            const pollId = String(pollRow.id);
+            const allowMultiple = Boolean(pollRow.allow_multiple);
+
+            const { data: existingVotes } = await client
+                .from('poll_votes')
+                .select('option_id, user_id')
+                .eq('poll_id', pollId)
+                .eq('user_id', userId);
+
+            const userVoteOptions = new Set(((existingVotes || []) as Array<{ option_id: string }>).map((v) => v.option_id));
+
+            if (userVoteOptions.has(optionId)) {
+                await client
+                    .from('poll_votes')
+                    .delete()
+                    .eq('poll_id', pollId)
+                    .eq('user_id', userId)
+                    .eq('option_id', optionId);
+            } else {
+                if (!allowMultiple && userVoteOptions.size > 0) {
+                    await client
+                        .from('poll_votes')
+                        .delete()
+                        .eq('poll_id', pollId)
+                        .eq('user_id', userId);
+                }
+                const { error } = await client.from('poll_votes').insert({
+                    poll_id: pollId,
+                    option_id: optionId,
+                    user_id: userId,
+                });
+                if (error) throw error;
+            }
+
+            return this.buildPollSummary(pollRow, userId);
+        },
+
+        async closePoll(pollRow: Record<string, unknown>, viewerUserId: string): Promise<PollSummary> {
+            const client = supabase.getAdminClient();
+            const pollId = String(pollRow.id);
+            const { data, error } = await client
+                .from('polls')
+                .update({ is_closed: true })
+                .eq('id', pollId)
+                .select('*')
+                .single();
+            if (error) throw error;
+            return this.buildPollSummary(data as Record<string, unknown>, viewerUserId);
         },
 
         async createMessageReport(input: {

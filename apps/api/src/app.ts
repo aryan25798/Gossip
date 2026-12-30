@@ -133,6 +133,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
               callService.reapExpiredCalls().catch(() => {});
           }, 15_000);
 
+    // Periodic server-side reaper for disappearing messages
+    const disappearingReaperTimer = appConfig.nodeEnv === 'test'
+        ? null
+        : setInterval(() => {
+              chatService.reapExpiredMessages().catch(() => {});
+          }, 60_000);
+
     // Versioned API Routes (/api/v1/*)
     await app.register(
         async (v1Scope) => {
@@ -161,6 +168,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
     app.addHook('onClose', async () => {
         if (callReaperTimer) clearInterval(callReaperTimer);
+        if (disappearingReaperTimer) clearInterval(disappearingReaperTimer);
         callService.clearTimers();
         await supabase.close();
     });

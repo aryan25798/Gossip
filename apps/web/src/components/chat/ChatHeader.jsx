@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Phone, Video, Search, MoreVertical, ArrowLeft, Info, Pin, Archive, Flag, Trash2, X } from "lucide-react";
+import { Phone, Video, Search, MoreVertical, ArrowLeft, Info, Pin, Archive, Flag, Trash2, X, Timer } from "lucide-react";
 import toast from "react-hot-toast";
 import { Avatar } from "../ui/Avatar";
 import { Button } from "../ui/Button";
@@ -79,8 +79,21 @@ export function ChatHeader({
                         />
                     </div>
                     <div className="flex flex-col justify-center min-w-0">
-                        <h3 className="font-semibold text-text-1 text-[14px] md:text-[16px] leading-tight truncate group-hover:text-primary transition-colors">
-                            {otherUser.displayName}
+                        <h3 className="font-semibold text-text-1 text-[14px] md:text-[16px] leading-tight truncate group-hover:text-primary transition-colors flex items-center gap-1.5">
+                            <span className="truncate">{otherUser.displayName}</span>
+                            {Number(chat?.disappearingTtlSeconds || 0) > 0 && (
+                                <span
+                                    title="Disappearing messages enabled"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-primary/12 text-primary text-[10px] font-semibold shrink-0"
+                                >
+                                    <Timer className="w-3 h-3" />
+                                    {chat.disappearingTtlSeconds === 86400
+                                        ? '24h'
+                                        : chat.disappearingTtlSeconds === 604800
+                                        ? '7d'
+                                        : '30d'}
+                                </span>
+                            )}
                         </h3>
                         <p
                             className={cn(

@@ -87,8 +87,28 @@ const UpdateMemberRoleSchema = z.object({
 });
 
 const SearchQuerySchema = z.object({
-    q: z.string().trim().min(1).max(200),
+    q: z.string().max(200).optional().default(''),
     limit: z.coerce.number().int().min(1).max(50).optional().default(30),
+    type: z.enum(['all', 'text', 'image', 'video', 'audio', 'file', 'document', 'poll']).optional().default('all'),
+});
+
+const PollParamSchema = z.object({
+    chatId: z.string().uuid(),
+    pollId: z.string().uuid(),
+});
+
+const DisappearingSchema = z.object({
+    ttlSeconds: z.union([z.literal(0), z.literal(86400), z.literal(604800), z.literal(2592000)]),
+});
+
+const CreatePollSchema = z.object({
+    question: z.string().trim().min(1).max(240),
+    options: z.array(z.string().trim().min(1).max(100)).min(2).max(6),
+    allowMultiple: z.boolean().optional().default(false),
+});
+
+const VotePollSchema = z.object({
+    optionId: z.string().trim().min(1).max(40),
 });
 
 const PinMessageSchema = z.object({
@@ -239,14 +259,47 @@ export function createChatsController(chatService: ChatService) {
 
         async searchConversationMessages(request: FastifyRequest, reply: FastifyReply) {
             const { chatId } = ChatParamsSchema.parse(request.params);
-            const { q, limit } = SearchQuerySchema.parse(request.query);
-            const res = await chatService.searchMessages(chatId, request.user!.id, q, limit);
+            const { q, limit, type } = SearchQuerySchema.parse(request.query);
+            const res = await chatService.searchMessages(chatId, request.user!.id, q, limit, type);
             return sendSuccess(reply, res);
         },
 
         async searchGlobalMessages(request: FastifyRequest, reply: FastifyReply) {
-            const { q, limit } = SearchQuerySchema.parse(request.query);
-            const res = await chatService.searchGlobalMessages(request.user!.id, q, limit);
+            const { q, limit, type } = SearchQuerySchema.parse(request.query);
+            const res = await chatService.searchGlobalMessages(request.user!.id, q, limit, type);
+            return sendSuccess(reply, res);
+        },
+
+        async setDisappearing(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const { ttlSeconds } = DisappearingSchema.parse(request.body);
+            const res = await chatService.setDisappearingTtl(chatId, request.user!.id, ttlSeconds);
+            return sendSuccess(reply, res);
+        },
+
+        async listPolls(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const res = await chatService.listPolls(chatId, request.user!.id);
+            return sendSuccess(reply, res);
+        },
+
+        async createPoll(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId } = ChatParamsSchema.parse(request.params);
+            const body = CreatePollSchema.parse(request.body);
+            const res = await chatService.createPoll(chatId, request.user!.id, body);
+            return sendSuccess(reply, res, 201);
+        },
+
+        async votePoll(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, pollId } = PollParamSchema.parse(request.params);
+            const { optionId } = VotePollSchema.parse(request.body);
+            const res = await chatService.votePoll(chatId, pollId, request.user!.id, optionId);
+            return sendSuccess(reply, res);
+        },
+
+        async closePoll(request: FastifyRequest, reply: FastifyReply) {
+            const { chatId, pollId } = PollParamSchema.parse(request.params);
+            const res = await chatService.closePoll(chatId, pollId, request.user!.id);
             return sendSuccess(reply, res);
         },
 

@@ -38,7 +38,13 @@ export async function chatRoutes(
     app.patch('/:chatId/pin', ctrl.setPin);
     app.patch('/:chatId/mute', ctrl.setMute);
     app.patch('/:chatId/archive', ctrl.setArchive);
+    app.patch('/:chatId/disappearing', ctrl.setDisappearing);
     app.delete('/:chatId/history', ctrl.clearHistory);
+
+    app.get('/:chatId/polls', ctrl.listPolls);
+    app.post('/:chatId/polls', ctrl.createPoll);
+    app.post('/:chatId/polls/:pollId/vote', ctrl.votePoll);
+    app.post('/:chatId/polls/:pollId/close', ctrl.closePoll);
 
     app.post('/:chatId/members', ctrl.addGroupMembers);
     app.delete('/:chatId/members/:memberId', ctrl.removeGroupMember);

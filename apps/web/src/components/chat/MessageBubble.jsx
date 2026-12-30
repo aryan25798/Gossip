@@ -2,6 +2,7 @@ import React from "react";
 import { cn } from "../../lib/utils";
 import { CheckCheck as BsCheckAll, Check as BsCheck, Download as FaDownload, FileText as FaFileAlt, Play as FaPlay } from "lucide-react";
 import { VideoPlayer } from "../ui/VideoPlayer";
+import { PollCard } from "./PollCard";
 import { downloadMedia } from "../../utils/downloadHelper";
 import { Button } from "../ui/Button";
 import FullScreenMedia from "../FullScreenMedia";
@@ -190,6 +191,11 @@ const MessageBubble = ({ message, isOwn: _isOwn, onMediaClick, onCancelUpload, s
 
     return (
         <div className={cn("relative w-full", hasMedia ? "pb-0.5" : "")}>
+            {/* POLL */}
+            {message.type === 'poll' && (
+                <PollCard message={message} isOwn={_isOwn} />
+            )}
+
             {/* IMAGE */}
             {displayType === 'image' && (
                 <div

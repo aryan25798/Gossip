@@ -2,7 +2,28 @@ export type UserRole = 'user' | 'admin' | 'superAdmin';
 export type FriendStatus = 'none' | 'friend' | 'sent' | 'received' | 'blocked';
 export type ConversationType = 'direct' | 'group' | 'gemini';
 export type ParticipantRole = 'member' | 'admin' | 'owner';
-export type MessageType = 'text' | 'image' | 'video' | 'audio' | 'document' | 'file' | 'system';
+export type MessageType = 'text' | 'image' | 'video' | 'audio' | 'document' | 'file' | 'system' | 'poll';
+
+export interface PollOption {
+    id: string;
+    text: string;
+    voteCount: number;
+    voterIds?: string[];
+}
+
+export interface PollSummary {
+    id: string;
+    conversationId: string;
+    messageId: string;
+    createdBy: string;
+    question: string;
+    options: PollOption[];
+    allowMultiple: boolean;
+    isClosed: boolean;
+    totalVotes: number;
+    myVotes: string[];
+    createdAt: string;
+}
 export type MessageStatus = 'pending' | 'sent' | 'delivered' | 'read' | 'deleted' | 'flagged';
 export type UploadStatus = 'uploading' | 'paused' | 'retrying' | 'completing' | 'completed' | 'error';
 
@@ -44,6 +65,7 @@ export interface ChatSummary {
     isPinned: boolean;
     isMuted: boolean;
     isArchived: boolean;
+    disappearingTtlSeconds?: number;
     currentUserRole: ParticipantRole;
     chatRole: Record<string, ParticipantRole>;
     participants: string[];
@@ -95,6 +117,8 @@ export interface MessageItem {
     pinnedBy?: string | null;
     isStarred?: boolean;
     deletedFor?: string[];
+    expiresAt?: string | null;
+    poll?: PollSummary | null;
     timestamp: string;
 }
 
