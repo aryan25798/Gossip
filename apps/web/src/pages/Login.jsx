@@ -100,11 +100,20 @@ export default function Login() {
                 });
             } else {
                 const user = await loginWithEmail(email, password);
-                if (mode === "admin" || user?.role === "admin" || user?.role === "superAdmin") {
-                    navigate("/admin", { replace: true });
-                } else {
-                    navigate("/", { replace: true });
+                const isAdmin = Boolean(
+                    user?.isAdmin ||
+                    user?.superAdmin ||
+                    user?.role === "admin" ||
+                    user?.role === "superAdmin"
+                );
+                if (mode === "admin" && !isAdmin) {
+                    setStatus({
+                        error: "This account does not have administrator privileges.",
+                        success: "",
+                    });
+                    return;
                 }
+                navigate(isAdmin ? "/admin" : "/", { replace: true });
             }
         } catch (error) {
             setStatus({ error: error.message || "Authentication failed. Please check your credentials.", success: "" });

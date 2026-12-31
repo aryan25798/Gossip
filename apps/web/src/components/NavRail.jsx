@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { MessageCircle, Disc, Phone, Users, Bot, Settings, Sun, Moon, Bell } from "lucide-react";
+import { MessageCircle, Disc, Phone, Users, Bot, Settings, Sun, Moon, Bell, ShieldCheck } from "lucide-react";
 import { cn } from "../lib/utils";
 import { Avatar } from "./ui/Avatar";
 import { GossipLogo } from "./ui/LiquidIcon";
@@ -18,6 +18,13 @@ const NavRail = () => {
 
     const isProfileActive = location.pathname.startsWith("/profile");
     const isSettingsActive = location.pathname.startsWith("/settings");
+    const isAdmin = Boolean(
+        currentUser &&
+        (currentUser.role === "admin" ||
+            currentUser.role === "superAdmin" ||
+            currentUser.isAdmin ||
+            currentUser.superAdmin)
+    );
     const navItems = [
         { icon: MessageCircle, label: "Chats", path: "/" },
         { icon: Disc, label: "Status", path: "/status" },
@@ -68,6 +75,16 @@ const NavRail = () => {
                 </div>
 
                 <div className="mt-auto flex flex-col items-center gap-2 px-3 w-full">
+                    {isAdmin && (
+                        <Link
+                            to="/admin"
+                            title="Admin Control Panel"
+                            aria-label="Admin Control Panel"
+                            className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/12 text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+                        >
+                            <ShieldCheck className="w-[18px] h-[18px]" strokeWidth={1.8} />
+                        </Link>
+                    )}
                     <button
                         type="button"
                         onClick={() => setShowNotifications(true)}

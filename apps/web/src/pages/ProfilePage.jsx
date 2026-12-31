@@ -72,6 +72,13 @@ const ProfilePage = () => {
     } = useNotification();
 
     const currentUserId = currentUser?.uid || currentUser?.id;
+    const isAdmin = Boolean(
+        currentUser &&
+        (currentUser.role === "admin" ||
+            currentUser.role === "superAdmin" ||
+            currentUser.isAdmin ||
+            currentUser.superAdmin)
+    );
     const [tab, setTab] = useState("profile");
     const [name, setName] = useState(currentUser?.displayName || "");
     const [about, setAbout] = useState(currentUser?.aboutStatus || currentUser?.about || "Hey there! I am using Gossip.");
@@ -401,10 +408,24 @@ const ProfilePage = () => {
                         <p className="text-xs text-text-2">Account, appearance, notifications &amp; privacy</p>
                     </div>
                 </div>
-                <Button variant="ghost" size="sm" onClick={handleSignOut} className="text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 gap-1.5">
-                    <LogOut className="w-4 h-4" />
-                    <span className="hidden sm:inline">Sign Out</span>
-                </Button>
+                <div className="flex items-center gap-2">
+                    {isAdmin && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => navigate("/admin")}
+                            className="text-primary border-primary/30 hover:bg-primary/10 gap-1.5"
+                        >
+                            <ShieldCheck className="w-4 h-4" />
+                            <span className="hidden sm:inline">Admin Console</span>
+                        </Button>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={handleSignOut} className="text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 gap-1.5">
+                        <LogOut className="w-4 h-4" />
+                        <span className="hidden sm:inline">Sign Out</span>
+                    </Button>
+                </div>
             </div>
 
             <div className="max-w-3xl mx-auto w-full p-4 md:p-6 space-y-5">

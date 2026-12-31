@@ -17,7 +17,7 @@ export function AuthProvider({ children }) {
         if (!authUser) {
             setCurrentUser(null);
             setLoading(false);
-            return;
+            return null;
         }
 
         try {
@@ -41,7 +41,7 @@ export function AuthProvider({ children }) {
                 await supabase.auth.signOut();
                 setCurrentUser(null);
                 setConnectionError('Your account has been suspended by an administrator.');
-                return;
+                return null;
             }
 
             const isAdmin = profile?.role === 'admin' || profile?.role === 'superAdmin';
@@ -64,9 +64,11 @@ export function AuthProvider({ children }) {
             };
 
             setCurrentUser(mergedUser);
+            return mergedUser;
         } catch (err) {
             console.error('[AuthContext] Failed to sync user data:', err);
             setConnectionError(err?.message || 'Unable to reach Gossip backend.');
+            return null;
         } finally {
             setLoading(false);
         }
@@ -132,8 +134,8 @@ export function AuthProvider({ children }) {
         setLoading(true);
         try {
             const user = await authService.loginWithEmail(email, password);
-            await syncUserData(user);
-            return user;
+            const synced = await syncUserData(user);
+            return synced || user;
         } finally {
             setLoading(false);
         }
@@ -143,8 +145,8 @@ export function AuthProvider({ children }) {
         setLoading(true);
         try {
             const user = await authService.signupWithEmail(email, password, displayName);
-            await syncUserData(user);
-            return user;
+            const synced = await syncUserData(user);
+            return synced || user;
         } finally {
             setLoading(false);
         }

@@ -5,7 +5,7 @@ import ChatList from "./ChatList";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
 import { GossipLogo } from "./ui/LiquidIcon";
-import { Bot, Bookmark, Sun, Moon, MoreVertical, Search, MessageSquarePlus, Disc, Users, Settings, LogOut, Bell, Archive, X } from "lucide-react";
+import { Bot, Bookmark, Sun, Moon, MoreVertical, Search, MessageSquarePlus, Disc, Users, Settings, LogOut, Bell, Archive, X, ShieldCheck } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useNotification } from "../contexts/NotificationContext";
@@ -24,6 +24,13 @@ const Sidebar = React.memo(() => {
     const [showNotifications, setShowNotifications] = useState(false);
     const [showArchived, setShowArchived] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
+    const isAdmin = Boolean(
+        currentUser &&
+        (currentUser.role === "admin" ||
+            currentUser.role === "superAdmin" ||
+            currentUser.isAdmin ||
+            currentUser.superAdmin)
+    );
 
     const handleOpenSavedMessages = async () => {
         const uid = currentUser?.id || currentUser?.uid;
@@ -181,6 +188,16 @@ const Sidebar = React.memo(() => {
                             <Settings className="w-4 h-4 text-text-2" />
                             <span>Profile &amp; Settings</span>
                         </Link>
+                        {isAdmin && (
+                            <Link
+                                to="/admin"
+                                className="flex items-center gap-2.5 w-full text-left px-3.5 py-2.5 rounded-xl text-[14px] text-primary hover:bg-primary/10 transition-colors font-semibold"
+                                onClick={() => setShowMenu(false)}
+                            >
+                                <ShieldCheck className="w-4 h-4" />
+                                <span>Admin Control Panel</span>
+                            </Link>
+                        )}
                         <div className="h-px bg-border/60 my-1 mx-2" />
                         <button
                             className="w-full flex items-center gap-2.5 text-left px-3.5 py-2.5 rounded-xl text-[14px] text-rose-500 hover:bg-rose-500/10 transition-colors font-medium"

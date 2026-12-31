@@ -36,7 +36,7 @@ function PrivateRoute({ children }) {
 
 function AdminRoute({ children }) {
   const { currentUser, loading } = useAuth();
-  if (loading) return <Loading />;
+  if (loading || (currentUser && currentUser.claimsSettled === false)) return <Loading />;
   if (!currentUser) return <Navigate to="/login" replace />;
   const isAdmin = currentUser.role === 'admin' || currentUser.role === 'superAdmin' || !!currentUser.isAdmin || !!currentUser.superAdmin;
   if (!isAdmin) {
@@ -158,6 +158,11 @@ const App = () => {
                             <Route path="/share" element={<PrivateRoute><SharePage /></PrivateRoute>} />
                             
                             {/* Admin Surveillance & Moderation Portal (RBAC Protected) */}
+                            <Route path="/admin" element={
+                              <AdminRoute>
+                                <AdminDashboard />
+                              </AdminRoute>
+                            } />
                             <Route path="/admin/*" element={
                               <AdminRoute>
                                 <AdminDashboard />
