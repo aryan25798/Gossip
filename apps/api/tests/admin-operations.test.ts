@@ -280,6 +280,54 @@ describe('Admin operations hardening (RBAC, diagnostics, audited moderation, ann
                 headers: { authorization: 'Bearer tok-admin' },
             });
             assert.equal(delAnn.statusCode, 200);
+
+            // 7. Announcement update + legacy 'alert' alias normalized to 'critical'
+            const alertAnn = await app.inject({
+                method: 'POST',
+                url: '/api/v1/admin/announcements',
+                headers: { authorization: 'Bearer tok-admin' },
+                payload: { title: 'Outage', body: 'Investigating.', type: 'alert', priority: 'urgent' },
+            });
+            assert.equal(alertAnn.statusCode, 201);
+            const alertId = alertAnn.json().data.announcement.id;
+            assert.equal(alertAnn.json().data.announcement.type, 'critical');
+
+            const patchAnn = await app.inject({
+                method: 'PATCH',
+                url: `/api/v1/admin/announcements/${alertId}`,
+                headers: { authorization: 'Bearer tok-admin' },
+                payload: { title: 'Resolved Outage', type: 'success' },
+            });
+            assert.equal(patchAnn.statusCode, 200);
+            assert.equal(patchAnn.json().data.announcement.title, 'Resolved Outage');
+
+            // 8. Dismiss deletion request RBAC + audit log (restore USER_ID to 'user' first since step 2 promoted it)
+            users.get(USER_ID)!.role = 'user';
+            const userDismiss = await app.inject({
+                method: 'POST',
+                url: `/api/v1/admin/users/${USER_ID}/dismiss-deletion`,
+                headers: { authorization: 'Bearer tok-user' },
+                payload: { reason: 'Unauthorized' },
+            });
+            assert.equal(userDismiss.statusCode, 403);
+
+            const adminDismiss = await app.inject({
+                method: 'POST',
+                url: `/api/v1/admin/users/${USER_ID}/dismiss-deletion`,
+                headers: { authorization: 'Bearer tok-admin' },
+                payload: { reason: 'User changed mind' },
+            });
+            assert.equal(adminDismiss.statusCode, 200);
+            assert.equal(adminDismiss.json().data.dismissed, true);
+            assert.ok(auditLogs.some((a) => a.action === 'DISMISS_DELETION_REQUEST' && a.reason === 'User changed mind'));
+
+            // 9. Audit log search endpoint accepts search parameter
+            const searchLogs = await app.inject({
+                method: 'GET',
+                url: '/api/v1/admin/audit-logs?search=admin%40test.com',
+                headers: { authorization: 'Bearer tok-admin' },
+            });
+            assert.equal(searchLogs.statusCode, 200);
         } finally {
             await app.close();
         }

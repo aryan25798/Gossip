@@ -51,12 +51,29 @@ export const GodMap = () => {
     const { currentUser } = useAuth();
     const [locations, setLocations] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedUser, setSelectedUser] = useState(null);
     const [lastSync, setLastSync] = useState(new Date());
 
-    // Responsive Drawer: Default open only on very wide desktop screens
-    const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1280);
+    const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth >= 1024);
+
+    useEffect(() => {
+        const handleResize = () => {
+            if (window.innerWidth >= 1280) setSidebarOpen(true);
+        };
+        window.addEventListener('resize', handleResize);
+        return () => window.removeEventListener('resize', handleResize);
+    }, []);
+
+    useEffect(() => {
+        if (!showKeyModal) return;
+        const onKey = (e) => {
+            if (e.key === 'Escape') setShowKeyModal(false);
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    });
 
     // Active Map Engine: 'esri-dark', 'mappls', 'esri-sat', 'osm'
     const [mapEngine, setMapEngine] = useState('esri-dark');
@@ -78,13 +95,14 @@ export const GodMap = () => {
 
     // 1. Fetch initial user GPS records (only audit-log on explicit view/refresh)
     const fetchLocations = useCallback(async (logAudit = false) => {
+        setError(null);
         try {
-            const data = await adminService.getUserLocations(currentUser, { logAudit });
+            const data = await adminService.getUserLocations(currentUser, { logAudit: Boolean(logAudit) });
             const valid = (data || []).filter(u => u.lat && u.lng && !isNaN(u.lat) && !isNaN(u.lng));
             setLocations(valid);
             setLastSync(new Date());
         } catch (err) {
-            console.error('[Locations] Error fetching locations:', err);
+            setError(err.message || 'Failed to load location telemetry.');
         } finally {
             setLoading(false);
         }
@@ -526,33 +544,37 @@ export const GodMap = () => {
 
             {/* Smart Responsive Tactical Drawer */}
             <div
-                className={`absolute top-3 left-3 bottom-3 z-[1000] w-72 sm:w-80 max-w-[calc(100vw-24px)] bg-slate-900/95 backdrop-blur-md border border-slate-800 rounded-2xl shadow-2xl flex flex-col transition-all duration-300 overflow-hidden ${
+                className={`absolute top-3 left-3 bottom-3 z-[1000] w-72 sm:w-80 max-w-[calc(100vw-24px)] bg-surface/95 backdrop-blur-md border border-border rounded-2xl shadow-xl flex flex-col transition-transform duration-200 overflow-hidden ${
                     sidebarOpen ? 'translate-x-0' : '-translate-x-[calc(100%+24px)] pointer-events-none'
                 }`}
             >
                 {/* Drawer Header */}
-                <div className="p-3.5 border-b border-slate-800 flex items-center justify-between shrink-0">
+                <div className="p-3.5 border-b border-border flex items-center justify-between shrink-0">
                     <div>
-                        <h3 className="font-bold text-xs tracking-wider text-cyan-400 uppercase flex items-center gap-2">
-                            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse shrink-0" />
-                            Location Radar
+                        <h3 className="font-semibold text-xs text-text-1 flex items-center gap-2">
+                            <MapPin size={14} className="text-primary shrink-0" />
+                            Location Telemetry
                         </h3>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                            {onlineCount} active nodes / {locations.length} tracked
+                        <p className="text-[10px] text-text-2 mt-0.5">
+                            {onlineCount} online · {locations.length} tracked · audit logged
                         </p>
                     </div>
 
                     <div className="flex items-center gap-1">
                         <button
-                            onClick={fetchLocations}
-                            className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors"
-                            title="Force Radar Sync"
+                            type="button"
+                            onClick={() => fetchLocations(true)}
+                            aria-label="Refresh locations"
+                            className="p-1.5 rounded-lg bg-surface-elevated text-text-2 hover:text-text-1 transition-colors"
+                            title="Refresh locations"
                         >
                             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
                         </button>
                         <button
+                            type="button"
                             onClick={() => setSidebarOpen(false)}
-                            className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition-colors"
+                            aria-label="Close drawer"
+                            className="p-1.5 rounded-lg bg-surface-elevated text-text-2 hover:text-text-1 transition-colors"
                             title="Close drawer"
                         >
                             <X size={14} />
@@ -560,69 +582,81 @@ export const GodMap = () => {
                     </div>
                 </div>
 
-                {/* Search Bar (Generous padding so icon never overlaps text) */}
-                <div className="p-3 border-b border-slate-800 shrink-0">
+                {error && (
+                    <div className="mx-3 mt-2.5 p-2.5 rounded-xl bg-destructive/10 text-destructive text-[11px] flex items-center justify-between gap-2">
+                        <span className="truncate">{error}</span>
+                        <button type="button" onClick={() => fetchLocations(true)} className="font-semibold underline shrink-0">
+                            Retry
+                        </button>
+                    </div>
+                )}
+
+                {/* Search Bar */}
+                <div className="p-3 border-b border-border shrink-0">
                     <div className="relative">
-                        <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 shrink-0" />
+                        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-2 shrink-0 pointer-events-none" />
                         <input
                             type="text"
-                            placeholder="Filter tracked nodes..."
+                            aria-label="Filter tracked users"
+                            placeholder="Filter tracked users..."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            className="w-full pl-10 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                            className="w-full pl-9 pr-3 py-1.5 bg-background border border-border rounded-xl text-xs text-text-1 placeholder:text-text-2/70 focus:outline-none focus:ring-2 focus:ring-primary/40"
                         />
                     </div>
                 </div>
 
                 {/* Nodes List */}
-                <div className="flex-1 overflow-y-auto divide-y divide-slate-800/60 custom-scrollbar p-2 space-y-1">
+                <div className="flex-1 overflow-y-auto divide-y divide-border/60 custom-scrollbar p-2 space-y-1">
                     {filteredUsers.length === 0 ? (
-                        <div className="text-center py-12 text-slate-500 text-xs px-4">
+                        <div className="text-center py-12 text-text-2 text-xs px-4">
                             {locations.length === 0
-                                ? 'No user GPS coordinates recorded yet. Ensure client location services are enabled.'
-                                : 'No matching nodes found.'}
+                                ? 'No opt-in user locations recorded yet.'
+                                : 'No matching users found.'}
                         </div>
                     ) : (
                         filteredUsers.map((user) => (
                             <div
                                 key={user.userId || user.uid}
                                 onClick={() => handleSelectNode(user)}
-                                className={`p-2.5 rounded-xl cursor-pointer transition-all flex items-center justify-between gap-3 ${
+                                className={`p-2.5 rounded-xl cursor-pointer transition-colors flex items-center justify-between gap-3 ${
                                     selectedUser?.userId === user.userId
-                                        ? 'bg-cyan-950/50 border border-cyan-500/50 text-white'
-                                        : 'hover:bg-slate-800/60 text-slate-300'
+                                        ? 'bg-primary/10 border border-primary/25 text-text-1'
+                                        : 'hover:bg-surface-elevated text-text-1'
                                 }`}
                             >
                                 <div className="flex items-center gap-2.5 min-w-0">
-                                    <div className="relative w-8 h-8 rounded-full overflow-hidden border border-slate-700 shrink-0">
+                                    <div className="relative w-8 h-8 rounded-full overflow-hidden border border-border shrink-0">
                                         <img
                                             src={user.photoURL || `https://api.dicebear.com/9.x/avataaars/svg?seed=${user.userId}`}
                                             alt=""
                                             className="w-full h-full object-cover"
                                         />
                                         <div
-                                            className={`absolute bottom-0 right-0 w-2 h-2 rounded-full border border-slate-900 ${
-                                                user.isOnline ? 'bg-emerald-500' : 'bg-slate-600'
+                                            className={`absolute bottom-0 right-0 w-2 h-2 rounded-full border border-surface ${
+                                                user.isOnline ? 'bg-emerald-500' : 'bg-slate-500'
                                             }`}
                                         />
                                     </div>
                                     <div className="min-w-0">
-                                        <p className="text-xs font-bold truncate text-slate-200">
+                                        <p className="text-xs font-semibold truncate text-text-1">
                                             {user.displayName || 'User'}
                                         </p>
-                                        <p className="text-[10px] text-slate-400 font-mono truncate">
+                                        <p className="text-[10px] text-text-2 font-mono truncate">
                                             {user.lat.toFixed(2)}, {user.lng.toFixed(2)}
                                         </p>
                                     </div>
                                 </div>
 
                                 <button
+                                    type="button"
+                                    aria-label={`Center map on ${user.displayName || 'user'}`}
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         handleSelectNode(user);
                                     }}
-                                    className="p-1.5 rounded-lg bg-slate-800 hover:bg-cyan-500/20 text-slate-400 hover:text-cyan-400 transition-colors shrink-0"
-                                    title="Lock-On to coordinates"
+                                    className="p-1.5 rounded-lg bg-surface-elevated hover:bg-primary/15 text-text-2 hover:text-primary transition-colors shrink-0"
+                                    title="Focus on coordinates"
                                 >
                                     <Crosshair size={14} />
                                 </button>
@@ -631,25 +665,26 @@ export const GodMap = () => {
                     )}
                 </div>
 
-                {/* Footer Sync Time & Telemetry Status */}
-                <div className="p-3 border-t border-slate-800 text-[10px] text-slate-500 flex justify-between items-center shrink-0">
+                {/* Footer Sync Time */}
+                <div className="p-3 border-t border-border text-[10px] text-text-2 flex justify-between items-center shrink-0">
                     <span className="flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                        Realtime GPS Feed
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        Realtime Feed
                     </span>
-                    <span>{format(lastSync, 'HH:mm:ss')}</span>
+                    <span className="font-mono">{format(lastSync, 'HH:mm:ss')}</span>
                 </div>
             </div>
 
-            {/* Floating Open Drawer Button (Shown when drawer is closed) */}
+            {/* Floating Open Drawer Button */}
             {!sidebarOpen && (
                 <button
+                    type="button"
                     onClick={() => setSidebarOpen(true)}
-                    className="absolute top-3 left-3 z-[1000] px-3 py-1.5 bg-slate-900/90 hover:bg-slate-800 backdrop-blur-md text-cyan-400 border border-slate-800 rounded-xl transition-all shadow-xl flex items-center gap-2 text-xs font-semibold"
-                    title="Open tracked nodes list"
+                    className="absolute top-3 left-3 z-[1000] px-3 py-1.5 bg-surface/95 hover:bg-surface-elevated backdrop-blur-md text-text-1 border border-border rounded-xl transition-colors shadow-lg flex items-center gap-2 text-xs font-medium"
+                    title="Open tracked users list"
                 >
-                    <MapPin size={15} />
-                    <span>Tracked Nodes ({locations.length})</span>
+                    <MapPin size={14} className="text-primary" />
+                    <span>Locations ({locations.length})</span>
                 </button>
             )}
 

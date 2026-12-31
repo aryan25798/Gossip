@@ -24,6 +24,7 @@ export async function adminRoutes(
     app.post('/users/bulk-ban', ctrl.bulkBan);
     app.post('/users/bulk-erase', { preHandler: [opts.requireSuperAdmin] }, ctrl.bulkEraseUsers);
     app.post('/users/:userId/ban', ctrl.setBan);
+    app.post('/users/:userId/dismiss-deletion', ctrl.dismissDeletion);
     app.patch('/users/:userId/role', { preHandler: [opts.requireSuperAdmin] }, ctrl.setRole);
     app.delete('/users/:userId', { preHandler: [opts.requireSuperAdmin] }, ctrl.eraseUser);
 

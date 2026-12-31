@@ -36,6 +36,7 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                 activeUsers24h,
                 newUsersInRange,
                 totalChats,
+                totalGroups,
                 totalMessages,
                 totalCalls,
                 pendingReports,
@@ -45,9 +46,10 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                 client.from('users').select('*', { count: 'exact', head: true }).gte('last_seen_at', yesterday),
                 client.from('users').select('*', { count: 'exact', head: true }).gte('created_at', pastDate),
                 client.from('conversations').select('*', { count: 'exact', head: true }),
+                client.from('conversations').select('*', { count: 'exact', head: true }).eq('type', 'group'),
                 client.from('messages').select('*', { count: 'exact', head: true }),
                 client.from('calls').select('*', { count: 'exact', head: true }),
-                client.from('message_reports').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
+                client.from('message_reports').select('*', { count: 'exact', head: true }).in('status', ['pending', 'open']),
                 client.from('users').select('*', { count: 'exact', head: true }).eq('deletion_requested', true),
             ]);
             const databaseLatencyMs = Math.round(performance.now() - dbStart);
@@ -99,6 +101,7 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                 newUsersInRange: newCount,
                 newUsersRange: newCount,
                 totalChats: totalChats.count || 0,
+                totalGroups: totalGroups.count || 0,
                 totalMessages: totalMessages.count || 0,
                 totalCalls: totalCalls.count || 0,
                 pendingReports: pendingReports.count || 0,
@@ -279,8 +282,14 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                 );
 
             if (search.trim()) {
-                const term = `%${escapeIlike(search.trim().toLowerCase())}%`;
-                query = query.or(`searchable_name.ilike.${term},email.ilike.${term}`);
+                const rawSearch = search.trim();
+                const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawSearch);
+                if (isUuid) {
+                    query = query.eq('id', rawSearch);
+                } else {
+                    const term = `%${escapeIlike(rawSearch.toLowerCase())}%`;
+                    query = query.or(`searchable_name.ilike.${term},email.ilike.${term}`);
+                }
             }
 
             if (role && role !== 'all') {
@@ -376,6 +385,15 @@ export function createAdminRepository(supabase: SupabaseBackend) {
             if (error) throw error;
         },
 
+        async dismissDeletionRequest(userId: string): Promise<void> {
+            const client = supabase.getAdminClient();
+            const { error } = await client
+                .from('users')
+                .update({ deletion_requested: false, updated_at: new Date().toISOString() })
+                .eq('id', userId);
+            if (error) throw error;
+        },
+
         async purgeUserStorage(userId: string): Promise<{ removedCount: number; warnings: string[] }> {
             const client = supabase.getAdminClient();
             const warnings: string[] = [];
@@ -464,7 +482,41 @@ export function createAdminRepository(supabase: SupabaseBackend) {
             }
 
             if (search.trim()) {
-                query = query.ilike('title', `%${escapeIlike(search.trim())}%`);
+                const rawSearch = search.trim();
+                const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawSearch);
+                if (isUuid) {
+                    query = query.eq('id', rawSearch);
+                } else {
+                    const escaped = escapeIlike(rawSearch);
+                    const lowerTerm = `%${escapeIlike(rawSearch.toLowerCase())}%`;
+                    let matchedConvIds: string[] = [];
+                    try {
+                        const { data: matchedUsers } = await client
+                            .from('users')
+                            .select('id')
+                            .or(`searchable_name.ilike.${lowerTerm},email.ilike.${lowerTerm}`)
+                            .limit(50);
+                        const userIds = (matchedUsers || []).map((u) => String((u as { id: string }).id)).filter(Boolean);
+                        if (userIds.length > 0) {
+                            const { data: partRows } = await client
+                                .from('conversation_participants')
+                                .select('conversation_id')
+                                .in('user_id', userIds)
+                                .limit(200);
+                            matchedConvIds = Array.from(
+                                new Set((partRows || []).map((r) => String((r as { conversation_id: string }).conversation_id)).filter(Boolean))
+                            );
+                        }
+                    } catch {
+                        matchedConvIds = [];
+                    }
+
+                    if (matchedConvIds.length > 0) {
+                        query = query.or(`title.ilike.%${escaped}%,id.in.(${matchedConvIds.join(',')})`);
+                    } else {
+                        query = query.ilike('title', `%${escaped}%`);
+                    }
+                }
             }
 
             const { data, count, error } = await query
@@ -599,7 +651,11 @@ export function createAdminRepository(supabase: SupabaseBackend) {
                     message:messages(id, content, media_url, message_type, created_at)`,
                     { count: 'exact' }
                 );
-            if (status && status !== 'all') query = query.eq('status', status);
+            if (status && status !== 'all') {
+                if (status === 'pending') query = query.in('status', ['pending', 'open']);
+                else if (status === 'rejected') query = query.eq('status', 'dismissed');
+                else query = query.eq('status', status);
+            }
             if (category && category !== 'all') query = query.eq('category', category);
             if (priority && priority !== 'all') query = query.eq('priority', priority);
 
@@ -775,13 +831,29 @@ export function createAdminRepository(supabase: SupabaseBackend) {
             }
         },
 
-        async listAuditLogs({ page = 1, pageSize = 25, action }: { page?: number; pageSize?: number; action?: string }) {
+        async listAuditLogs({
+            page = 1,
+            pageSize = 25,
+            action,
+            search = '',
+        }: {
+            page?: number;
+            pageSize?: number;
+            action?: string;
+            search?: string;
+        }) {
             const client = supabase.getAdminClient();
             const from = (page - 1) * pageSize;
             const to = from + pageSize - 1;
 
             let query = client.from('admin_audit_logs').select('*', { count: 'exact' });
             if (action && action !== 'all') query = query.eq('action', action);
+            if (search.trim()) {
+                const term = `%${escapeIlike(search.trim())}%`;
+                query = query.or(
+                    `admin_email.ilike.${term},target_id.ilike.${term},action.ilike.${term},reason.ilike.${term}`
+                );
+            }
 
             const { data, count, error } = await query
                 .order('created_at', { ascending: false })

@@ -41,13 +41,13 @@ export const CallingDiagnostics = () => {
     const maxBreakdown = Math.max(1, ...breakdownEntries.map(([, v]) => v));
 
     return (
-        <div className="p-4 sm:p-6 md:p-8 space-y-6 h-full overflow-y-auto custom-scrollbar bg-background">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6 h-full overflow-y-auto custom-scrollbar bg-background">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <h2 className="text-xl font-semibold text-text-1 tracking-tight">
                         Calling &amp; Realtime Diagnostics
                     </h2>
-                    <p className="text-xs text-text-2 mt-1">
+                    <p className="text-xs text-text-2 mt-0.5">
                         Call completion rates, termination metadata, and live WebSocket gateway status. No media content is exposed.
                     </p>
                 </div>
@@ -86,11 +86,29 @@ export const CallingDiagnostics = () => {
             </div>
 
             {error && (
-                <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
-                    <AlertTriangle size={16} />
-                    <span>{error}</span>
+                <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <AlertTriangle size={16} className="shrink-0" />
+                        <span className="break-words">{error}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={loadDiagnostics}
+                        className="px-3 py-1 rounded-lg bg-destructive text-white font-semibold shrink-0"
+                    >
+                        Retry
+                    </button>
                 </div>
             )}
+
+            {loading && !data ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                    {[1, 2, 3, 4].map((i) => (
+                        <div key={i} className="h-28 rounded-2xl bg-surface border border-border animate-pulse" />
+                    ))}
+                </div>
+            ) : (
+            <>
 
             {/* Live Realtime Gateway Card */}
             <div className="bg-surface border border-border rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -201,12 +219,13 @@ export const CallingDiagnostics = () => {
 
                 {/* Recent Interrupted / Failed Calls */}
                 <div className="lg:col-span-2 bg-surface border border-border rounded-2xl overflow-hidden">
-                    <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+                    <div className="px-4 sm:px-5 py-3.5 border-b border-border flex items-center justify-between">
                         <h3 className="text-sm font-semibold text-text-1">Recent Interrupted Calls</h3>
                         <span className="text-[11px] text-text-2">Metadata only</span>
                     </div>
 
-                    <div className="overflow-x-auto">
+                    {/* Desktop Table */}
+                    <div className="hidden md:block overflow-x-auto">
                         <table className="w-full text-left text-xs">
                             <thead className="bg-surface-elevated text-text-2 uppercase tracking-wider text-[10px]">
                                 <tr>
@@ -230,7 +249,7 @@ export const CallingDiagnostics = () => {
                                             <td className="px-4 py-3 font-mono text-text-2">{String(call.id).slice(0, 8)}…</td>
                                             <td className="px-4 py-3 capitalize text-text-1">{call.callType}</td>
                                             <td className="px-4 py-3">
-                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning/15 text-warning">
+                                                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400">
                                                     {call.status}
                                                 </span>
                                             </td>
@@ -244,8 +263,34 @@ export const CallingDiagnostics = () => {
                             </tbody>
                         </table>
                     </div>
+
+                    {/* Mobile Cards */}
+                    <div className="md:hidden divide-y divide-border">
+                        {!data?.recentFailedCalls?.length ? (
+                            <p className="px-4 py-8 text-center text-xs text-text-2">
+                                No failed, missed, or rejected calls in this period.
+                            </p>
+                        ) : (
+                            data.recentFailedCalls.map((call) => (
+                                <div key={call.id} className="p-3.5 space-y-1.5 text-xs">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-mono text-text-2">{String(call.id).slice(0, 8)}… · <span className="capitalize text-text-1">{call.callType}</span></span>
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                                            {call.status}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between gap-2 text-[11px] text-text-2">
+                                        <span className="truncate">{call.terminationReason || '—'}</span>
+                                        <span className="shrink-0">{call.createdAt ? format(new Date(call.createdAt), 'MMM d, HH:mm') : '—'}</span>
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
                 </div>
             </div>
+            </>
+            )}
         </div>
     );
 };

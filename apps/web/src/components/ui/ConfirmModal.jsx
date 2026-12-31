@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AlertTriangle, Trash2, X, Loader2 } from 'lucide-react';
 
 const ConfirmModalDialog = ({
@@ -21,13 +21,26 @@ const ConfirmModalDialog = ({
     const reasonInvalid = requireReason ? reasonValue.trim().length < 3 : false;
     const isConfirmDisabled = phraseInvalid || reasonInvalid;
 
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape' && !loading) {
+                onCancel?.();
+            }
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [loading, onCancel]);
+
     return (
         <div
             className="fixed inset-0 z-[180] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200"
             onClick={loading ? undefined : onCancel}
         >
             <div
-                className="relative w-full max-w-md bg-surface border border-border rounded-2xl shadow-xl overflow-hidden p-6 animate-in zoom-in-95 duration-200"
+                role="dialog"
+                aria-modal="true"
+                aria-label={title}
+                className="relative w-full max-w-md bg-surface border border-border rounded-2xl shadow-xl overflow-hidden p-5 sm:p-6 animate-in zoom-in-95 duration-200"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="flex items-start justify-between gap-4 mb-4">

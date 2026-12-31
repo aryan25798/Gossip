@@ -8,16 +8,18 @@ export default function AiOperations() {
     const [rangeDays, setRangeDays] = useState(7);
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [testingProvider, setTestingProvider] = useState(null);
     const [testResults, setTestResults] = useState({});
 
     const loadOverview = useCallback(async (days = rangeDays) => {
         setLoading(true);
+        setError(null);
         try {
             const res = await adminService.getAiOverview(days);
             setData(res);
         } catch (err) {
-            toast.error(err?.message || 'Unable to load AI operations data');
+            setError(err?.message || 'Unable to load AI operations data');
         } finally {
             setLoading(false);
         }
@@ -83,6 +85,22 @@ export default function AiOperations() {
                     </button>
                 </div>
             </div>
+
+            {error && (
+                <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <AlertTriangle size={15} className="shrink-0" />
+                        <span className="break-words">{error}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => loadOverview(rangeDays)}
+                        className="px-3 py-1 rounded-lg bg-destructive text-white font-semibold shrink-0"
+                    >
+                        Retry
+                    </button>
+                </div>
+            )}
 
             {loading && !data ? (
                 <div className="p-10 flex items-center justify-center text-xs text-text-2 gap-2">
@@ -153,17 +171,18 @@ export default function AiOperations() {
                     )}
 
                     {/* Summary Metrics */}
-                    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
                         {[
-                            { label: 'Total Requests', value: usage?.totalRequests ?? 0 },
-                            { label: 'Succeeded', value: usage?.successRequests ?? 0 },
-                            { label: 'Failed', value: usage?.failedRequests ?? 0 },
-                            { label: 'Fallbacks', value: usage?.fallbackRequests ?? 0 },
+                            { label: 'Total Requests', value: (usage?.totalRequests ?? 0).toLocaleString() },
+                            { label: 'Succeeded', value: (usage?.successRequests ?? 0).toLocaleString() },
+                            { label: 'Failed', value: (usage?.failedRequests ?? 0).toLocaleString() },
+                            { label: 'Fallbacks', value: (usage?.fallbackRequests ?? 0).toLocaleString() },
                             { label: 'Avg Latency', value: `${usage?.avgLatencyMs ?? 0}ms` },
+                            { label: 'Total Tokens', value: (usage?.totalTokens ?? 0).toLocaleString() },
                         ].map((m) => (
                             <div key={m.label} className="p-4 rounded-2xl bg-surface border border-border">
-                                <p className="text-[11px] font-medium text-text-2">{m.label}</p>
-                                <p className="text-xl font-bold text-text-1 mt-1">{m.value}</p>
+                                <p className="text-[11px] font-medium text-text-2 truncate">{m.label}</p>
+                                <p className="text-xl font-semibold text-text-1 mt-1 tabular-nums">{m.value}</p>
                             </div>
                         ))}
                     </div>

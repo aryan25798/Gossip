@@ -5,14 +5,49 @@ import {
 } from 'recharts';
 import {
     Users, MessageSquare, PhoneCall, ShieldAlert, AlertTriangle,
-    Database, HardDrive, CheckCircle2, Clock, RefreshCw, ArrowUpRight, TrendingUp
+    Database, HardDrive, CheckCircle2, RefreshCw, TrendingUp
 } from 'lucide-react';
+
+const StatCard = ({ title, value, subtext, icon: Icon, tone = 'primary', badge }) => {
+    const toneClasses = {
+        primary: 'bg-primary/10 text-primary',
+        success: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+        warning: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+        destructive: 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+    }[tone] || 'bg-surface-elevated text-text-2';
+
+    return (
+        <div className="bg-surface rounded-2xl border border-border p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+                <span className="text-[11px] font-semibold text-text-2 uppercase tracking-wider truncate">
+                    {title}
+                </span>
+                <div className={`p-2 rounded-xl shrink-0 ${toneClasses}`}>
+                    <Icon size={16} strokeWidth={1.8} />
+                </div>
+            </div>
+            <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-2xl font-semibold text-text-1 tracking-tight tabular-nums">
+                    {typeof value === 'number' ? value.toLocaleString() : value}
+                </span>
+                {badge && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-surface-elevated text-text-2 border border-border">
+                        {badge}
+                    </span>
+                )}
+            </div>
+            {subtext && (
+                <p className="text-xs text-text-2 mt-1.5 truncate">{subtext}</p>
+            )}
+        </div>
+    );
+};
 
 export const AdminOverview = () => {
     const [stats, setStats] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [timeRange, setTimeRange] = useState(30); // 7, 30, 90 days
+    const [timeRange, setTimeRange] = useState(30);
 
     const loadStats = useCallback(async () => {
         setLoading(true);
@@ -21,7 +56,6 @@ export const AdminOverview = () => {
             const data = await adminService.getStats(timeRange);
             setStats(data);
         } catch (err) {
-            console.error('[AdminOverview] Error loading stats:', err);
             setError(err.message || 'Failed to retrieve system telemetry.');
         } finally {
             setLoading(false);
@@ -32,72 +66,33 @@ export const AdminOverview = () => {
         loadStats();
     }, [loadStats]);
 
-    const StatCard = ({ title, value, subtext, icon: Icon, color = 'indigo', badge }) => {
-        const colorClasses = {
-            indigo: 'bg-primary/10 text-primary border-primary/20',
-            emerald: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-900/50',
-            amber: 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-900/50',
-            rose: 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-900/50',
-            blue: 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-100 dark:border-blue-900/50'
-        }[color] || 'bg-slate-50 text-slate-600';
-
-        return (
-            <div className="bg-surface rounded-2xl border border-border p-5 shadow-sm hover:border-slate-300 dark:hover:border-slate-700 transition-all">
-                <div className="flex items-center justify-between mb-3">
-                    <span className="text-xs font-semibold text-text-2 uppercase tracking-wider">
-                        {title}
-                    </span>
-                    <div className={`p-2 rounded-xl border ${colorClasses}`}>
-                        <Icon size={18} />
-                    </div>
-                </div>
-                <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-bold text-text-1 tracking-tight">
-                        {value.toLocaleString()}
-                    </span>
-                    {badge && (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-surface-elevated text-slate-600 dark:text-slate-300">
-                            {badge}
-                        </span>
-                    )}
-                </div>
-                {subtext && (
-                    <p className="text-xs text-text-2 mt-2 flex items-center gap-1 font-medium">
-                        {subtext}
-                    </p>
-                )}
-            </div>
-        );
-    };
-
     if (loading && !stats) {
         return (
-            <div className="p-3 sm:p-6 md:p-8 space-y-4 sm:space-y-6">
-                <div className="h-8 w-48 bg-slate-200 dark:bg-slate-800 rounded-lg animate-pulse" />
+            <div className="p-4 sm:p-6 md:p-8 space-y-4 sm:space-y-6 h-full overflow-y-auto">
+                <div className="h-7 w-40 bg-surface-elevated rounded-lg animate-pulse" />
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map(i => (
-                        <div key={i} className="h-28 bg-surface-elevated/60 rounded-2xl animate-pulse" />
+                    {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                        <div key={i} className="h-28 bg-surface border border-border rounded-2xl animate-pulse" />
                     ))}
                 </div>
-                <div className="h-80 bg-surface-elevated/40 rounded-2xl animate-pulse" />
+                <div className="h-72 bg-surface border border-border rounded-2xl animate-pulse" />
             </div>
         );
     }
 
     if (error) {
         return (
-            <div className="p-4 sm:p-8 flex items-center justify-center">
-                <div className="max-w-md w-full bg-surface border border-rose-200 dark:border-rose-900/40 rounded-2xl p-6 text-center shadow-lg">
-                    <AlertTriangle size={32} className="mx-auto text-rose-500 mb-3" />
-                    <h3 className="text-base font-bold text-text-1 mb-1">
-                        Failed to Load Telemetry
-                    </h3>
-                    <p className="text-xs text-slate-500 mb-4">{error}</p>
+            <div className="p-4 sm:p-8 flex items-center justify-center h-full">
+                <div className="max-w-md w-full bg-surface border border-border rounded-2xl p-6 text-center">
+                    <AlertTriangle size={28} className="mx-auto text-destructive mb-3" />
+                    <h3 className="text-sm font-semibold text-text-1 mb-1">Failed to Load Overview</h3>
+                    <p className="text-xs text-text-2 mb-4">{error}</p>
                     <button
+                        type="button"
                         onClick={loadStats}
-                        className="px-4 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-semibold hover:bg-indigo-700 transition-colors"
+                        className="px-4 py-2 bg-primary text-primary-foreground rounded-xl text-xs font-semibold hover:opacity-90 transition-opacity"
                     >
-                        Retry Connection
+                        Retry
                     </button>
                 </div>
             </div>
@@ -105,32 +100,30 @@ export const AdminOverview = () => {
     }
 
     return (
-        <div className="p-3 sm:p-6 md:p-8 space-y-5 sm:space-y-8 h-full overflow-y-auto custom-scrollbar bg-background">
-            {/* Header with Time Range Filter */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6 h-full overflow-y-auto custom-scrollbar bg-background">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h2 className="text-2xl font-bold text-text-1 tracking-tight">
-                        Command Center
-                    </h2>
-                    <p className="text-xs text-text-2 mt-1">
-                        Operational telemetry, active workloads, and live infrastructure metrics.
+                    <h2 className="text-xl font-semibold text-text-1 tracking-tight">Overview</h2>
+                    <p className="text-xs text-text-2 mt-0.5">
+                        Platform metrics, active workloads, and infrastructure health.
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                    <div className="flex items-center bg-surface border border-border rounded-xl p-1 shadow-sm text-xs">
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                    <div className="flex items-center bg-surface border border-border rounded-xl p-1 text-xs">
                         {[
                             { label: '7D', value: 7 },
                             { label: '30D', value: 30 },
-                            { label: '90D', value: 90 }
-                        ].map(t => (
+                            { label: '90D', value: 90 },
+                        ].map((t) => (
                             <button
                                 key={t.value}
+                                type="button"
                                 onClick={() => setTimeRange(t.value)}
-                                className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+                                className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
                                     timeRange === t.value
-                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                        : 'text-text-2 hover:text-slate-900 dark:hover:text-slate-200'
+                                        ? 'bg-primary text-primary-foreground'
+                                        : 'text-text-2 hover:text-text-1'
                                 }`}
                             >
                                 {t.label}
@@ -139,200 +132,187 @@ export const AdminOverview = () => {
                     </div>
 
                     <button
+                        type="button"
                         onClick={loadStats}
                         disabled={loading}
-                        className="p-2 rounded-xl bg-surface border border-border text-text-2 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors shadow-sm"
+                        aria-label="Refresh metrics"
                         title="Refresh metrics"
+                        className="p-2 rounded-xl bg-surface border border-border text-text-2 hover:text-text-1 transition-colors"
                     >
-                        <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+                        <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
                     </button>
                 </div>
             </div>
 
-            {/* KPI Cards Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 <StatCard
-                    title="Total Registered Users"
+                    title="Total Users"
                     value={stats?.totalUsers || 0}
-                    subtext={`+${stats?.newUsersRange || 0} registered in last ${timeRange}d`}
+                    subtext={`+${stats?.newUsersRange || 0} in last ${timeRange}d`}
                     icon={Users}
-                    color="indigo"
+                    tone="primary"
                 />
                 <StatCard
                     title="Active Users (24h)"
                     value={stats?.activeUsers24h || 0}
-                    subtext="Real-time online presence"
+                    subtext="Seen within last 24 hours"
                     icon={CheckCircle2}
-                    color="emerald"
+                    tone="success"
                 />
                 <StatCard
-                    title="Messages Processed"
+                    title="Total Messages"
                     value={stats?.totalMessages || 0}
-                    subtext="Encrypted chat records"
+                    subtext="Total messages stored"
                     icon={MessageSquare}
-                    color="blue"
+                    tone="primary"
                 />
                 <StatCard
                     title="Voice & Video Calls"
                     value={stats?.totalCalls || 0}
-                    subtext="WebRTC media sessions"
+                    subtext="Recorded call sessions"
                     icon={PhoneCall}
-                    color="amber"
+                    tone="warning"
                 />
-            </div>
-
-            {/* Action Item Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <StatCard
                     title="Pending Reports"
                     value={stats?.pendingReports || 0}
-                    subtext={stats?.pendingReports > 0 ? 'Requires moderator review' : 'No pending flags'}
+                    subtext={stats?.pendingReports > 0 ? 'Requires moderator review' : 'No pending reports'}
                     icon={ShieldAlert}
-                    color={stats?.pendingReports > 0 ? 'rose' : 'emerald'}
-                    badge={stats?.pendingReports > 0 ? 'Action Needed' : 'Nominal'}
+                    tone={stats?.pendingReports > 0 ? 'destructive' : 'success'}
+                    badge={stats?.pendingReports > 0 ? 'Action needed' : 'Clear'}
                 />
                 <StatCard
-                    title="Account Deletion Requests"
+                    title="Deletion Requests"
                     value={stats?.pendingDeletions || 0}
-                    subtext="Pending GDPR erasure verification"
+                    subtext="Pending erasure review"
                     icon={AlertTriangle}
-                    color={stats?.pendingDeletions > 0 ? 'amber' : 'emerald'}
+                    tone={stats?.pendingDeletions > 0 ? 'warning' : 'success'}
                     badge={stats?.pendingDeletions > 0 ? 'Pending' : 'Clear'}
                 />
                 <StatCard
-                    title="Active Conversations"
+                    title="Conversations"
                     value={stats?.totalChats || 0}
-                    subtext="Direct & Group streams"
+                    subtext={`${stats?.totalGroups ?? 0} group${(stats?.totalGroups ?? 0) === 1 ? '' : 's'}`}
                     icon={MessageSquare}
-                    color="indigo"
+                    tone="primary"
                 />
                 <StatCard
                     title="System Status"
                     value={stats?.systemHealth?.database ? 'Healthy' : 'Degraded'}
-                    subtext={`DB: ${stats?.systemHealth?.databaseLatency} · Storage: ${stats?.systemHealth?.storageLatency}`}
+                    subtext={`DB ${stats?.systemHealth?.databaseLatency || '—'} · Storage ${stats?.systemHealth?.storageLatency || '—'}`}
                     icon={CheckCircle2}
-                    color={stats?.systemHealth?.database ? 'emerald' : 'rose'}
+                    tone={stats?.systemHealth?.database ? 'success' : 'destructive'}
                 />
             </div>
 
-            {/* Growth Trajectory Chart */}
-            <div className="bg-surface border border-border rounded-2xl p-4 sm:p-6 shadow-sm min-w-0 overflow-hidden">
-                <div className="flex items-center justify-between mb-4 sm:mb-6">
-                    <div>
-                        <h3 className="text-sm sm:text-base font-bold text-text-1 flex items-center gap-2">
-                            <TrendingUp size={18} className="text-primary" />
-                            User Registration Trajectory
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                            Real-time user onboarding activity over the selected {timeRange}-day period.
-                        </p>
-                    </div>
+            <div className="bg-surface border border-border rounded-2xl p-4 sm:p-6 min-w-0 overflow-hidden">
+                <div className="mb-4 sm:mb-5">
+                    <h3 className="text-sm font-semibold text-text-1 flex items-center gap-2">
+                        <TrendingUp size={16} className="text-primary" />
+                        <span>User Registrations</span>
+                    </h3>
+                    <p className="text-xs text-text-2 mt-0.5">
+                        Daily sign-ups over the last {timeRange} days.
+                    </p>
                 </div>
 
-                <div className="h-60 sm:h-64 w-full min-w-0 overflow-hidden">
+                <div className="h-56 sm:h-64 w-full min-w-0 overflow-hidden">
                     {stats?.charts?.userGrowth?.length > 0 ? (
                         <ResponsiveContainer width="100%" height="100%">
-                            <AreaChart data={stats.charts.userGrowth} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                            <AreaChart data={stats.charts.userGrowth} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
                                 <defs>
                                     <linearGradient id="growthGrad" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#0ea091" stopOpacity={0.2} />
+                                        <stop offset="5%" stopColor="#0ea091" stopOpacity={0.22} />
                                         <stop offset="95%" stopColor="#0ea091" stopOpacity={0} />
                                     </linearGradient>
                                 </defs>
-                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#334155" opacity={0.15} />
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#64748b" opacity={0.18} />
                                 <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-                                <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+                                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
                                 <Tooltip
                                     contentStyle={{
                                         backgroundColor: '#0f172a',
                                         borderColor: '#334155',
-                                        borderRadius: '12px',
+                                        borderRadius: '10px',
                                         color: '#f8fafc',
-                                        fontSize: '12px'
+                                        fontSize: '12px',
                                     }}
                                 />
-                                <Area
-                                    type="monotone"
-                                    dataKey="count"
-                                    stroke="#0ea091"
-                                    strokeWidth={2.5}
-                                    fill="url(#growthGrad)"
-                                />
+                                <Area type="monotone" dataKey="count" stroke="#0ea091" strokeWidth={2} fill="url(#growthGrad)" />
                             </AreaChart>
                         </ResponsiveContainer>
                     ) : (
                         <div className="h-full flex items-center justify-center text-xs text-text-2">
-                            No new user registrations recorded in the last {timeRange} days.
+                            No registrations recorded in the last {timeRange} days.
                         </div>
                     )}
                 </div>
             </div>
 
-            {/* Core Infrastructure Health Probes */}
             <div className="space-y-3">
-                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                    Measured Infrastructure Health
+                <h3 className="text-[11px] font-semibold text-text-2 uppercase tracking-wider">
+                    Infrastructure Health
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="p-2.5 rounded-xl bg-success/10 text-success">
-                                <Database size={18} />
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+                                <Database size={17} />
                             </div>
-                            <div>
-                                <h4 className="text-sm font-semibold text-text-1">PostgreSQL Database</h4>
-                                <p className="text-xs text-text-2 font-mono mt-0.5">
-                                    Latency: {stats?.systemHealth?.databaseLatency || '—'}
+                            <div className="min-w-0">
+                                <h4 className="text-sm font-semibold text-text-1 truncate">PostgreSQL</h4>
+                                <p className="text-xs text-text-2 font-mono truncate">
+                                    {stats?.systemHealth?.databaseLatency || '—'}
                                 </p>
                             </div>
                         </div>
-                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0 ${
                             stats?.systemHealth?.database
-                                ? 'text-success bg-success/10'
+                                ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
                                 : 'text-destructive bg-destructive/10'
                         }`}>
-                            {stats?.systemHealth?.database ? 'Operational' : 'Degraded'}
+                            {stats?.systemHealth?.database ? 'Healthy' : 'Degraded'}
                         </span>
                     </div>
 
-                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
-                                <RefreshCw size={18} />
+                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2.5 rounded-xl bg-primary/10 text-primary shrink-0">
+                                <RefreshCw size={17} />
                             </div>
-                            <div>
-                                <h4 className="text-sm font-semibold text-text-1">WebSocket Gateway</h4>
-                                <p className="text-xs text-text-2 font-mono mt-0.5">
+                            <div className="min-w-0">
+                                <h4 className="text-sm font-semibold text-text-1 truncate">WebSocket Gateway</h4>
+                                <p className="text-xs text-text-2 font-mono truncate">
                                     {stats?.systemHealth?.realtime
-                                        ? `${stats?.systemHealth?.connectedUsers ?? 0} online · ${stats?.systemHealth?.activeSockets ?? 0} sockets`
+                                        ? `${stats?.systemHealth?.connectedUsers ?? 0} users · ${stats?.systemHealth?.activeSockets ?? 0} sockets`
                                         : 'Unavailable'}
                                 </p>
                             </div>
                         </div>
-                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0 ${
                             stats?.systemHealth?.realtime
-                                ? 'text-success bg-success/10'
-                                : 'text-text-2 bg-muted'
+                                ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
+                                : 'text-text-2 bg-surface-elevated'
                         }`}>
                             {stats?.systemHealth?.realtime ? 'Connected' : 'Offline'}
                         </span>
                     </div>
 
-                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="p-2.5 rounded-xl bg-secondary/10 text-secondary">
-                                <HardDrive size={18} />
+                    <div className="bg-surface border border-border rounded-2xl p-4 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                            <div className="p-2.5 rounded-xl bg-primary/10 text-primary shrink-0">
+                                <HardDrive size={17} />
                             </div>
-                            <div>
-                                <h4 className="text-sm font-semibold text-text-1">Media Storage</h4>
-                                <p className="text-xs text-text-2 font-mono mt-0.5">
-                                    Latency: {stats?.systemHealth?.storageLatency || '—'}
+                            <div className="min-w-0">
+                                <h4 className="text-sm font-semibold text-text-1 truncate">Media Storage</h4>
+                                <p className="text-xs text-text-2 font-mono truncate">
+                                    {stats?.systemHealth?.storageLatency || '—'}
                                 </p>
                             </div>
                         </div>
-                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full ${
+                        <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0 ${
                             stats?.systemHealth?.storage
-                                ? 'text-success bg-success/10'
+                                ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
                                 : 'text-destructive bg-destructive/10'
                         }`}>
                             {stats?.systemHealth?.storage ? 'Available' : 'Unavailable'}

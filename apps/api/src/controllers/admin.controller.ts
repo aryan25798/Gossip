@@ -97,7 +97,11 @@ const AnnouncementsQuerySchema = z.object({
 const CreateAnnouncementSchema = z.object({
     title: z.string().trim().min(1).max(160),
     body: z.string().trim().min(1).max(2000),
-    type: z.enum(['info', 'warning', 'critical', 'success', 'maintenance']).optional().default('info'),
+    type: z
+        .enum(['info', 'warning', 'critical', 'success', 'maintenance', 'alert'])
+        .optional()
+        .default('info')
+        .transform((t) => (t === 'alert' ? 'critical' : t)),
     priority: z.enum(['low', 'normal', 'high', 'urgent']).optional().default('normal'),
     is_active: z.boolean().optional().default(true),
 });
@@ -105,7 +109,10 @@ const CreateAnnouncementSchema = z.object({
 const UpdateAnnouncementSchema = z.object({
     title: z.string().trim().min(1).max(160).optional(),
     body: z.string().trim().min(1).max(2000).optional(),
-    type: z.enum(['info', 'warning', 'critical', 'success', 'maintenance']).optional(),
+    type: z
+        .enum(['info', 'warning', 'critical', 'success', 'maintenance', 'alert'])
+        .optional()
+        .transform((t) => (t === 'alert' ? 'critical' : t)),
     priority: z.enum(['low', 'normal', 'high', 'urgent']).optional(),
     is_active: z.boolean().optional(),
 });
@@ -114,6 +121,7 @@ const AuditLogsQuerySchema = z.object({
     page: z.coerce.number().int().min(1).optional().default(1),
     pageSize: z.coerce.number().int().min(1).max(100).optional().default(25),
     action: z.string().max(80).optional(),
+    search: z.string().max(120).optional().default(''),
 });
 
 const AiProviderParamSchema = z.object({
@@ -173,6 +181,13 @@ export function createAdminController(adminService: AdminService) {
             const { userId } = UserParamSchema.parse(request.params);
             const { role, reason } = RoleSchema.parse(request.body);
             const data = await adminService.setUserRole(request.user!, userId, role, reason);
+            return sendSuccess(reply, data);
+        },
+
+        async dismissDeletion(request: FastifyRequest, reply: FastifyReply) {
+            const { userId } = UserParamSchema.parse(request.params);
+            const { reason } = ReasonOptionalSchema.parse(request.body || {});
+            const data = await adminService.dismissDeletionRequest(request.user!, userId, reason);
             return sendSuccess(reply, data);
         },
 

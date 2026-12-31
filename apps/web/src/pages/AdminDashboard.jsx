@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
+import ErrorBoundary from '../components/ErrorBoundary';
 import AdminOverview from '../components/admin/AdminOverview';
 import UserRegistry from '../components/admin/UserRegistry';
 import UserDossier from '../components/admin/UserDossier';
@@ -17,7 +19,7 @@ import { GossipLogo } from '../components/ui/LiquidIcon';
 import {
     LayoutDashboard, Users, ShieldAlert, MessageSquare, Megaphone,
     MapPin, FileText, LogOut, Menu, X, ChevronRight, MessageCircle,
-    PanelLeftClose, PanelLeftOpen, Activity, Bot
+    PanelLeftClose, PanelLeftOpen, Activity, Bot, Sun, Moon
 } from 'lucide-react';
 
 export const AdminDashboard = () => {
@@ -30,19 +32,27 @@ export const AdminDashboard = () => {
 
     const navigate = useNavigate();
     const { logout, currentUser } = useAuth();
+    const { resolvedTheme, toggleTheme } = useTheme();
 
     const isAuthorizedAdmin = Boolean(
         currentUser &&
         (currentUser.role === 'admin' || currentUser.role === 'superAdmin' || !!currentUser.isAdmin || !!currentUser.superAdmin)
     );
 
-    // Security Gate Check
     useEffect(() => {
         if (currentUser && !isAuthorizedAdmin) {
-            console.warn('[AdminSecurity] Non-administrative identity detected. Access terminated.');
             navigate('/', { replace: true });
         }
     }, [currentUser, isAuthorizedAdmin, navigate]);
+
+    useEffect(() => {
+        if (!isMobileMenuOpen) return;
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') setIsMobileMenuOpen(false);
+        };
+        document.addEventListener('keydown', onKeyDown);
+        return () => document.removeEventListener('keydown', onKeyDown);
+    }, [isMobileMenuOpen]);
 
     if (!isAuthorizedAdmin) {
         return null;
@@ -74,55 +84,56 @@ export const AdminDashboard = () => {
         { id: 'audit', label: 'Audit Log', icon: FileText },
     ];
 
-    const currentTabObj = navItems.find(item => item.id === activeTab) || navItems[0];
+    const currentTabObj = navItems.find((item) => item.id === activeTab) || navItems[0];
 
     return (
-        <div className="flex h-screen w-full bg-background text-text-1 font-sans overflow-hidden">
+        <div className="flex h-[100dvh] w-full bg-background text-text-1 font-sans overflow-hidden">
             {/* Mobile Drawer Backdrop */}
             {isMobileMenuOpen && (
                 <div
-                    className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden animate-in fade-in duration-200"
+                    className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden animate-in fade-in duration-150"
                     onClick={() => setIsMobileMenuOpen(false)}
                 />
             )}
 
             {/* Sidebar Navigation */}
             <aside
+                aria-label="Admin Navigation"
                 className={`
-                    fixed lg:static inset-y-0 left-0 z-50 bg-surface border-r border-border flex flex-col shrink-0 transition-all duration-300 ease-in-out overflow-hidden
-                    ${isSidebarCollapsed ? 'lg:w-20' : 'lg:w-64'}
+                    fixed lg:static inset-y-0 left-0 z-50 bg-surface border-r border-border flex flex-col shrink-0 transition-all duration-200 ease-in-out overflow-hidden
+                    ${isSidebarCollapsed ? 'lg:w-[68px]' : 'lg:w-64'}
                     w-72 max-w-[85vw]
                     ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}
                 `}
             >
-                {/* Brand / Logo */}
-                <div className="h-16 px-4 border-b border-border/50 flex items-center justify-between shrink-0 overflow-hidden">
-                    <div className="flex items-center gap-3 overflow-hidden min-w-0">
-                        <GossipLogo size={36} className="shrink-0" />
-                        {/* Title: In desktop collapsed mode, hide text completely; always show in mobile drawer */}
+                {/* Brand */}
+                <div className="h-14 sm:h-16 px-4 border-b border-border flex items-center justify-between shrink-0 overflow-hidden">
+                    <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
+                        <GossipLogo size={32} className="shrink-0" />
                         <div className={`min-w-0 ${isSidebarCollapsed ? 'lg:hidden' : 'block'}`}>
-                            <h1 className="font-bold text-sm tracking-tight text-text-1 leading-none truncate">
+                            <h1 className="font-semibold text-sm tracking-tight text-text-1 leading-none truncate">
                                 Gossip
                             </h1>
-                            <span className="text-[10px] text-text-2 font-medium tracking-wide block mt-1 truncate">
+                            <span className="text-[10px] text-text-2 font-medium tracking-wide block mt-0.5 truncate">
                                 Admin Console
                             </span>
                         </div>
                     </div>
 
                     <button
+                        type="button"
                         onClick={() => setIsMobileMenuOpen(false)}
-                        className="lg:hidden p-1.5 rounded-lg text-text-2 hover:text-text-1 shrink-0"
-                        title="Close menu"
+                        aria-label="Close navigation menu"
+                        className="lg:hidden p-1.5 rounded-lg text-text-2 hover:text-text-1 hover:bg-surface-elevated shrink-0"
                     >
                         <X size={18} />
                     </button>
                 </div>
 
                 {/* Navigation Items */}
-                <nav className="flex-1 p-2.5 space-y-1 overflow-y-auto custom-scrollbar overflow-x-hidden">
-                    <div className={`px-3 py-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate ${isSidebarCollapsed ? 'lg:hidden' : 'block'}`}>
-                        System Management
+                <nav className="flex-1 p-2.5 space-y-0.5 overflow-y-auto custom-scrollbar overflow-x-hidden">
+                    <div className={`px-3 py-1.5 text-[10px] font-semibold text-text-2 uppercase tracking-wider truncate ${isSidebarCollapsed ? 'lg:hidden' : 'block'}`}>
+                        Administration
                     </div>
 
                     {navItems.map((item) => {
@@ -131,8 +142,10 @@ export const AdminDashboard = () => {
                         return (
                             <button
                                 key={item.id}
+                                type="button"
                                 onClick={() => setActiveTab(item.id)}
                                 title={item.label}
+                                aria-current={isActive ? 'page' : undefined}
                                 className={`
                                     w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-medium transition-colors group overflow-hidden
                                     ${isActive
@@ -151,25 +164,27 @@ export const AdminDashboard = () => {
                     })}
                 </nav>
 
-                {/* Sidebar Footer: App Switcher & Logout */}
-                <div className="p-2.5 border-t border-border bg-surface-elevated/60 shrink-0 space-y-1 overflow-hidden">
+                {/* Sidebar Footer */}
+                <div className="p-2.5 border-t border-border bg-surface-elevated/50 shrink-0 space-y-0.5 overflow-hidden">
                     <button
+                        type="button"
                         onClick={() => navigate('/')}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-surface-elevated transition-colors overflow-hidden ${
+                        title="Open User App"
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-text-2 hover:text-text-1 hover:bg-surface-elevated transition-colors overflow-hidden ${
                             isSidebarCollapsed ? 'lg:justify-center lg:px-0' : ''
                         }`}
-                        title="Open Gossip Messenger"
                     >
-                        <MessageCircle size={16} className="text-emerald-500 shrink-0" />
+                        <MessageCircle size={16} className="text-primary shrink-0" />
                         <span className={`truncate ${isSidebarCollapsed ? 'lg:hidden' : 'inline'}`}>Open User Chat</span>
                     </button>
 
                     <button
+                        type="button"
                         onClick={handleLogout}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors overflow-hidden ${
+                        title="Sign Out"
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors overflow-hidden ${
                             isSidebarCollapsed ? 'lg:justify-center lg:px-0' : ''
                         }`}
-                        title="Sign Out"
                     >
                         <LogOut size={16} className="shrink-0" />
                         <span className={`truncate ${isSidebarCollapsed ? 'lg:hidden' : 'inline'}`}>Sign Out</span>
@@ -179,75 +194,76 @@ export const AdminDashboard = () => {
 
             {/* Main Content Area */}
             <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
-                {/* Top Enterprise Header Bar */}
-                <header className="h-16 bg-surface border-b border-border px-3 sm:px-4 md:px-6 flex items-center justify-between shrink-0 overflow-hidden w-full">
-                    {/* Left side: Mobile menu toggle, collapse toggle, breadcrumb / title */}
+                {/* Header */}
+                <header className="h-14 sm:h-16 bg-surface border-b border-border px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 w-full">
                     <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-                        {/* Mobile Drawer Trigger (Visible < lg) */}
                         <button
+                            type="button"
                             onClick={() => setIsMobileMenuOpen(true)}
-                            className="lg:hidden p-2 rounded-xl text-text-2 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
-                            title="Open navigation drawer"
+                            aria-label="Open navigation menu"
+                            className="lg:hidden p-2 rounded-xl text-text-2 hover:text-text-1 hover:bg-surface-elevated shrink-0"
                         >
-                            <Menu size={20} />
+                            <Menu size={19} />
                         </button>
 
-                        {/* Desktop Sidebar Collapse Toggle (Visible >= lg) */}
                         <button
-                            onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                            className="hidden lg:flex p-2 rounded-xl text-text-2 hover:text-text-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+                            type="button"
+                            onClick={() => setIsSidebarCollapsed((c) => !c)}
+                            aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
                             title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                            className="hidden lg:flex p-2 rounded-xl text-text-2 hover:text-text-1 hover:bg-surface-elevated transition-colors shrink-0"
                         >
                             {isSidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
                         </button>
 
-                        {/* Breadcrumbs (Desktop & Tablet) */}
-                        <div className="hidden md:flex items-center gap-2 text-xs font-medium text-slate-500 min-w-0 truncate">
-                            <span className="shrink-0">Admin Portal</span>
-                            <ChevronRight size={14} className="text-slate-400 shrink-0" />
-                            <span className="font-semibold text-text-1 truncate max-w-[140px] lg:max-w-[200px]">
+                        <div className="hidden md:flex items-center gap-1.5 text-xs font-medium text-text-2 min-w-0 truncate">
+                            <span className="shrink-0">Admin</span>
+                            <ChevronRight size={13} className="text-text-2/70 shrink-0" />
+                            <span className="font-semibold text-text-1 truncate">
                                 {currentTabObj.label}
                             </span>
                         </div>
 
-                        {/* Mobile Tab Title (Phone) */}
-                        <span className="md:hidden font-bold text-xs text-text-1 truncate max-w-[130px] sm:max-w-[180px]">
+                        <span className="md:hidden font-semibold text-sm text-text-1 truncate">
                             {currentTabObj.label}
                         </span>
                     </div>
 
-                    {/* Right-aligned Header Telemetry & User Controls */}
-                    <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
-                        {/* Return to Chat App Button */}
+                    <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
                         <button
-                            onClick={() => navigate('/')}
-                            className="p-1.5 sm:px-3 sm:py-1.5 rounded-xl bg-surface-elevated hover:bg-surface-elevated text-xs font-semibold text-text-1 transition-colors shrink-0 flex items-center gap-1.5"
-                            title="Return to Gossip Messenger"
+                            type="button"
+                            onClick={toggleTheme}
+                            aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                            title={resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode'}
+                            className="p-2 rounded-xl text-text-2 hover:text-text-1 hover:bg-surface-elevated transition-colors shrink-0"
                         >
-                            <MessageCircle size={15} className="text-emerald-500 shrink-0" />
+                            {resolvedTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => navigate('/')}
+                            className="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-surface-elevated border border-border hover:bg-border/40 text-xs font-medium text-text-1 transition-colors shrink-0 flex items-center gap-1.5"
+                            title="Return to Gossip Messenger"
+                            aria-label="Open User App"
+                        >
+                            <MessageCircle size={15} className="text-primary shrink-0" />
                             <span className="hidden sm:inline">User App</span>
                         </button>
 
-                        {/* Live Telemetry Pulse (Only on very wide screens xl: >= 1280px) */}
-                        <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-elevated border border-border text-xs font-semibold text-text-1 shrink-0">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                            <span>System Nominal</span>
-                        </div>
-
-                        {/* Admin Identity Badge */}
-                        <div className="flex items-center gap-2 shrink-0">
-                            <div className="text-right hidden sm:block max-w-[100px] md:max-w-[130px] lg:max-w-[160px] truncate">
-                                <p className="text-xs font-bold text-text-1 leading-none truncate">
+                        <div className="flex items-center gap-2 shrink-0 pl-1">
+                            <div className="text-right hidden sm:block max-w-[140px] truncate">
+                                <p className="text-xs font-semibold text-text-1 leading-none truncate">
                                     {currentUser?.displayName || currentUser?.email?.split('@')[0] || 'Administrator'}
                                 </p>
-                                <span className="text-[10px] text-primary font-bold uppercase tracking-wider block mt-0.5 truncate">
-                                    {currentUser?.role || 'SuperAdmin'}
+                                <span className="text-[10px] text-primary font-medium uppercase tracking-wider block mt-0.5 truncate">
+                                    {currentUser?.role || 'admin'}
                                 </span>
                             </div>
                             <Avatar
                                 src={currentUser?.avatar_url || currentUser?.photoURL}
-                                alt="Admin"
-                                fallback="A"
+                                alt={currentUser?.displayName || 'Admin'}
+                                fallback={(currentUser?.displayName || 'A')[0]}
                                 size="sm"
                                 className="w-8 h-8 rounded-full border border-border shrink-0"
                             />
@@ -255,21 +271,22 @@ export const AdminDashboard = () => {
                     </div>
                 </header>
 
-                {/* Viewport Content */}
-                <main className="flex-1 overflow-hidden relative w-full">
-                    {activeTab === 'overview' && <AdminOverview />}
-                    {activeTab === 'diagnostics' && <CallingDiagnostics />}
-                    {activeTab === 'ai' && <AiOperations />}
-                    {activeTab === 'registry' && <UserRegistry key={registryRefreshKey} onOpenDossier={setSelectedUserDossier} />}
-                    {activeTab === 'moderation' && <ModerationQueue />}
-                    {activeTab === 'conversations' && <ConversationModeration />}
-                    {activeTab === 'announcements' && <Announcements />}
-                    {activeTab === 'locations' && <GodMap />}
-                    {activeTab === 'audit' && <AdminAuditLogs />}
+                {/* Active Module */}
+                <main className="flex-1 overflow-hidden relative w-full min-h-0">
+                    <ErrorBoundary key={activeTab}>
+                        {activeTab === 'overview' && <AdminOverview />}
+                        {activeTab === 'diagnostics' && <CallingDiagnostics />}
+                        {activeTab === 'ai' && <AiOperations />}
+                        {activeTab === 'registry' && <UserRegistry key={registryRefreshKey} onOpenDossier={setSelectedUserDossier} />}
+                        {activeTab === 'moderation' && <ModerationQueue />}
+                        {activeTab === 'conversations' && <ConversationModeration />}
+                        {activeTab === 'announcements' && <Announcements />}
+                        {activeTab === 'locations' && <GodMap />}
+                        {activeTab === 'audit' && <AdminAuditLogs />}
+                    </ErrorBoundary>
                 </main>
             </div>
 
-            {/* Global User Dossier Modal */}
             {selectedUserDossier && (
                 <UserDossier
                     user={selectedUserDossier}

@@ -35,6 +35,9 @@ function createRbacSupabase(options: {
                             filters[col] = val;
                             return builder;
                         },
+                        in() {
+                            return builder;
+                        },
                         gte() {
                             return builder;
                         },

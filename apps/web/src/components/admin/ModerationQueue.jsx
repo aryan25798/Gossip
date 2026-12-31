@@ -2,14 +2,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
 import { useAuth } from '../../contexts/AuthContext';
-import { supabase } from '../../supabase';
 import { Pagination } from '../ui/Pagination';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Avatar } from '../ui/Avatar';
 import { format } from 'date-fns';
 import {
-    ShieldAlert, Trash2, CheckCircle2, UserX, AlertTriangle,
-    XCircle, Clock, MessageSquare, RefreshCw, UserCheck, CheckSquare
+    ShieldAlert, Trash2, CheckCircle2, AlertTriangle, MessageSquare, RefreshCw
 } from 'lucide-react';
 
 export const ModerationQueue = () => {
@@ -39,6 +37,10 @@ export const ModerationQueue = () => {
     const [deletionsTotal, setDeletionsTotal] = useState(0);
 
     // Confirm Modal
+    const [reportsError, setReportsError] = useState(null);
+    const [flaggedError, setFlaggedError] = useState(null);
+    const [deletionsError, setDeletionsError] = useState(null);
+
     const [confirmModal, setConfirmModal] = useState({
         isOpen: false,
         title: '',
@@ -46,12 +48,14 @@ export const ModerationQueue = () => {
         confirmText: 'Confirm',
         isDestructive: false,
         requirePhrase: null,
+        requireReason: false,
         onConfirm: () => {}
     });
 
     // 1. Fetch Reports
     const fetchReports = useCallback(async () => {
         setReportsLoading(true);
+        setReportsError(null);
         try {
             const res = await adminService.getReportsPaginated({
                 page: reportsPage,
@@ -61,7 +65,7 @@ export const ModerationQueue = () => {
             setReports(res.reports);
             setReportsTotal(res.totalCount);
         } catch (err) {
-            console.error('[ModerationQueue] Reports error:', err);
+            setReportsError(err.message || 'Failed to load reports.');
         } finally {
             setReportsLoading(false);
         }
@@ -70,6 +74,7 @@ export const ModerationQueue = () => {
     // 2. Fetch Flagged Messages
     const fetchFlagged = useCallback(async () => {
         setFlaggedLoading(true);
+        setFlaggedError(null);
         try {
             const res = await adminService.getFlaggedMessagesPaginated({
                 page: flaggedPage,
@@ -78,7 +83,7 @@ export const ModerationQueue = () => {
             setFlaggedMessages(res.messages);
             setFlaggedTotal(res.totalCount);
         } catch (err) {
-            console.error('[ModerationQueue] Flagged error:', err);
+            setFlaggedError(err.message || 'Failed to load flagged messages.');
         } finally {
             setFlaggedLoading(false);
         }
@@ -87,6 +92,7 @@ export const ModerationQueue = () => {
     // 3. Fetch Deletion Requests
     const fetchDeletions = useCallback(async () => {
         setDeletionsLoading(true);
+        setDeletionsError(null);
         try {
             const res = await adminService.getUsersPaginated({
                 page: deletionsPage,
@@ -96,7 +102,7 @@ export const ModerationQueue = () => {
             setDeletionUsers(res.users);
             setDeletionsTotal(res.totalCount);
         } catch (err) {
-            console.error('[ModerationQueue] Deletions error:', err);
+            setDeletionsError(err.message || 'Failed to load deletion requests.');
         } finally {
             setDeletionsLoading(false);
         }
@@ -130,20 +136,21 @@ export const ModerationQueue = () => {
             message,
             confirmText: 'Confirm Resolution',
             isDestructive,
-            onConfirm: async () => {
+            requireReason: actionType === 'ban' || actionType === 'delete_msg',
+            onConfirm: async (reason) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
                     if (actionType === 'ban' && reportedUserId) {
-                        await adminService.banUser(reportedUserId, true, currentUser);
+                        await adminService.banUser(reportedUserId, true, currentUser, reason);
                     }
                     if (actionType === 'delete_msg' && messageId) {
-                        await adminService.hardDeleteMessage(messageId, currentUser);
+                        await adminService.hardDeleteMessage(messageId, currentUser, reason);
                     }
 
                     await adminService.updateReportStatus(reportId, {
                         status: 'resolved',
                         admin_notes: `Resolved by ${currentUser.email} with action: ${actionType}`,
-                        reason: `Resolved report (${actionType})`,
+                        reason: reason || `Resolved report (${actionType})`,
                     }, currentUser);
 
                     toast.success('Report resolved');
@@ -222,15 +229,26 @@ export const ModerationQueue = () => {
         });
     };
 
-    const handleRejectDeletion = async (user) => {
-        try {
-            // Reset deletion_requested flag without mutating ban status
-            await supabase.from('users').update({ deletion_requested: false }).eq('id', user.id);
-            toast.success('Deletion request dismissed');
-            fetchDeletions();
-        } catch (err) {
-            toast.error('Reject failed: ' + err.message);
-        }
+    const handleRejectDeletion = (user) => {
+        setConfirmModal({
+            isOpen: true,
+            title: 'Dismiss Deletion Request',
+            message: `Dismiss the account deletion request for ${user.display_name || user.email}? Their account will remain active.`,
+            confirmText: 'Dismiss Request',
+            isDestructive: false,
+            requirePhrase: null,
+            requireReason: true,
+            onConfirm: async (reason) => {
+                setConfirmModal((prev) => ({ ...prev, isOpen: false }));
+                try {
+                    await adminService.dismissDeletionRequest(user.id, reason);
+                    toast.success('Deletion request dismissed');
+                    fetchDeletions();
+                } catch (err) {
+                    toast.error('Dismiss failed: ' + err.message);
+                }
+            },
+        });
     };
 
     return (
@@ -241,7 +259,7 @@ export const ModerationQueue = () => {
                     <div className="min-w-0">
                         <h2 className="text-base sm:text-xl font-bold text-text-1 flex items-center gap-2 truncate">
                             <ShieldAlert className="text-primary shrink-0" size={20} />
-                            <span>The Shield — Moderation Queue</span>
+                            <span>Moderation Queue</span>
                         </h2>
                         <p className="text-xs text-text-2 mt-0.5 truncate">
                             Triage reported transmissions, flagged keywords, and GDPR deletion requests.
@@ -323,7 +341,7 @@ export const ModerationQueue = () => {
                     <div className="p-3 sm:p-4 px-3 sm:px-6 bg-slate-50 dark:bg-slate-900/50 border-b border-border flex items-center justify-between shrink-0 overflow-x-auto custom-scrollbar">
                         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                             <span className="text-xs text-slate-500 font-medium">Filter Status:</span>
-                            {['all', 'pending', 'resolved', 'rejected'].map(status => (
+                            {['all', 'pending', 'resolved', 'dismissed'].map(status => (
                                 <button
                                     key={status}
                                     onClick={() => {
@@ -343,6 +361,12 @@ export const ModerationQueue = () => {
                     </div>
 
                     <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 custom-scrollbar">
+                        {reportsError && (
+                            <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-2">
+                                <span>{reportsError}</span>
+                                <button type="button" onClick={fetchReports} className="font-semibold underline shrink-0">Retry</button>
+                            </div>
+                        )}
                         {reportsLoading && reports.length === 0 ? (
                             <div className="text-center py-12 text-slate-400 text-xs">Loading reports...</div>
                         ) : reports.length === 0 ? (
@@ -389,7 +413,7 @@ export const ModerationQueue = () => {
                                             <span className="truncate">Reported User: <strong className="text-text-1">{rep.reported_user?.display_name || rep.reported_user?.email}</strong></span>
                                         </div>
 
-                                        {rep.status === 'pending' && (
+                                        {(rep.status === 'pending' || rep.status === 'open') && (
                                             <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
                                                 <button
                                                     onClick={() => handleDismissReport(rep.id)}
@@ -434,6 +458,12 @@ export const ModerationQueue = () => {
             {activeTab === 'flagged' && (
                 <div className="flex-1 flex flex-col overflow-hidden min-h-0">
                     <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 custom-scrollbar">
+                        {flaggedError && (
+                            <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-2">
+                                <span>{flaggedError}</span>
+                                <button type="button" onClick={fetchFlagged} className="font-semibold underline shrink-0">Retry</button>
+                            </div>
+                        )}
                         {flaggedLoading && flaggedMessages.length === 0 ? (
                             <div className="text-center py-12 text-slate-400 text-xs">Loading flagged queue...</div>
                         ) : flaggedMessages.length === 0 ? (
@@ -492,6 +522,12 @@ export const ModerationQueue = () => {
             {activeTab === 'deletions' && (
                 <div className="flex-1 flex flex-col overflow-hidden min-h-0">
                     <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 custom-scrollbar">
+                        {deletionsError && (
+                            <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs flex items-center justify-between gap-2">
+                                <span>{deletionsError}</span>
+                                <button type="button" onClick={fetchDeletions} className="font-semibold underline shrink-0">Retry</button>
+                            </div>
+                        )}
                         {deletionsLoading && deletionUsers.length === 0 ? (
                             <div className="text-center py-12 text-slate-400 text-xs">Loading deletion requests...</div>
                         ) : deletionUsers.length === 0 ? (
@@ -548,6 +584,7 @@ export const ModerationQueue = () => {
                 confirmText={confirmModal.confirmText}
                 isDestructive={confirmModal.isDestructive}
                 requirePhrase={confirmModal.requirePhrase}
+                requireReason={confirmModal.requireReason}
                 onConfirm={confirmModal.onConfirm}
                 onCancel={() => setConfirmModal(prev => ({ ...prev, isOpen: false }))}
             />

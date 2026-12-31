@@ -27,6 +27,16 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
     });
 
     useEffect(() => {
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape' && !confirmModal.isOpen) {
+                onClose?.();
+            }
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => document.removeEventListener('keydown', handleKeyDown);
+    }, [confirmModal.isOpen, onClose]);
+
+    useEffect(() => {
         if (!user?.id) return;
         const loadDossier = async () => {
             setLoading(true);
@@ -102,10 +112,12 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
             confirmText: 'Permanently Erase Account',
             isDestructive: true,
             requirePhrase: 'PURGE',
-            onConfirm: async () => {
+            requireReason: true,
+            reasonPlaceholder: 'Justification for permanent account erasure',
+            onConfirm: async (reason) => {
                 setConfirmModal(prev => ({ ...prev, isOpen: false }));
                 try {
-                    await adminService.eraseUser(user.id, currentUser);
+                    await adminService.eraseUser(user.id, currentUser, reason);
                     toast.success('Account permanently erased.');
                     onClose();
                     if (onRefreshList) onRefreshList();
@@ -117,9 +129,15 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+            onClick={onClose}
+        >
             <div
-                className="relative w-full max-w-2xl bg-surface border border-border rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"
+                role="dialog"
+                aria-modal="true"
+                aria-label="User dossier"
+                className="relative w-full max-w-2xl bg-surface border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] animate-in zoom-in-95 duration-200"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
@@ -305,20 +323,21 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
                                         </div>
                                     )}
 
-                                    <div className="p-5 rounded-2xl bg-surface-elevated/60 border border-border flex items-center justify-between">
+                                    <div className="p-4 sm:p-5 rounded-2xl bg-surface-elevated/60 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                         <div>
                                             <h4 className="text-sm font-bold text-text-1">
                                                 Platform Access Status
                                             </h4>
-                                            <p className="text-xs text-slate-500 mt-0.5">
+                                            <p className="text-xs text-text-2 mt-0.5">
                                                 {user.is_banned
                                                     ? 'This user is currently banned and cannot log into the platform.'
                                                     : 'This user has full access to the messaging platform.'}
                                             </p>
                                         </div>
                                         <button
+                                            type="button"
                                             onClick={handleBan}
-                                            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+                                            className={`self-start sm:self-center shrink-0 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
                                                 user.is_banned
                                                     ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                                     : 'bg-amber-500 hover:bg-amber-600 text-white'
@@ -328,18 +347,19 @@ export const UserDossier = ({ user, onClose, onRefreshList }) => {
                                         </button>
                                     </div>
 
-                                    <div className="p-5 rounded-2xl bg-rose-50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 flex items-center justify-between">
+                                    <div className="p-4 sm:p-5 rounded-2xl bg-rose-500/5 border border-rose-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                         <div>
-                                            <h4 className="text-sm font-bold text-rose-900 dark:text-rose-200">
+                                            <h4 className="text-sm font-bold text-rose-600 dark:text-rose-400">
                                                 Permanent Account Erasure
                                             </h4>
-                                            <p className="text-xs text-rose-700/80 dark:text-rose-400/80 mt-0.5 max-w-sm">
+                                            <p className="text-xs text-text-2 mt-0.5 max-w-sm">
                                                 Permanently purge auth identity, media files, messages, and telemetry from the database.
                                             </p>
                                         </div>
                                         <button
+                                            type="button"
                                             onClick={handleErasure}
-                                            className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition-all"
+                                            className="self-start sm:self-center shrink-0 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-all"
                                         >
                                             Purge Account
                                         </button>

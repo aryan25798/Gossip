@@ -442,7 +442,24 @@ export function createAdminService(
             return result;
         },
 
-        async listAuditLogs(params: { page?: number; pageSize?: number; action?: string }) {
+        async dismissDeletionRequest(actor: AuthenticatedUser, targetUserId: string, reason?: string) {
+            const target = await adminRepo.findTargetUser(targetUserId);
+            if (!target) {
+                throw new NotFoundError('Target user not found');
+            }
+            await adminRepo.dismissDeletionRequest(targetUserId);
+            await adminRepo.logAuditAction({
+                adminId: actor.id,
+                adminEmail: actor.email,
+                action: 'DISMISS_DELETION_REQUEST',
+                targetType: 'USER',
+                targetId: targetUserId,
+                reason: reason || null,
+            });
+            return { dismissed: true, userId: targetUserId };
+        },
+
+        async listAuditLogs(params: { page?: number; pageSize?: number; action?: string; search?: string }) {
             return adminRepo.listAuditLogs(params);
         },
 

@@ -9,63 +9,100 @@ export const Pagination = ({
     onPageSizeChange,
     pageSizeOptions = [10, 20, 50, 100],
     loading = false,
-    className = ''
+    compact = false,
+    className = '',
 }) => {
-    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
-    const startRecord = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
-    const endRecord = Math.min(page * pageSize, totalCount);
+    const safePage = Math.max(1, Number(page) || 1);
+    const safePageSize = Math.max(1, Number(pageSize) || 20);
+    const safeTotal = Math.max(0, Number(totalCount) || 0);
+    const totalPages = Math.max(1, Math.ceil(safeTotal / safePageSize));
+    const startRecord = safeTotal === 0 ? 0 : (safePage - 1) * safePageSize + 1;
+    const endRecord = Math.min(safePage * safePageSize, safeTotal);
 
     const handlePrevious = () => {
-        if (page > 1 && !loading) onPageChange(page - 1);
+        if (safePage > 1 && !loading) onPageChange?.(safePage - 1);
     };
 
     const handleNext = () => {
-        if (page < totalPages && !loading) onPageChange(page + 1);
+        if (safePage < totalPages && !loading) onPageChange?.(safePage + 1);
     };
 
     const handleFirst = () => {
-        if (page !== 1 && !loading) onPageChange(1);
+        if (safePage !== 1 && !loading) onPageChange?.(1);
     };
 
     const handleLast = () => {
-        if (page !== totalPages && !loading) onPageChange(totalPages);
+        if (safePage !== totalPages && !loading) onPageChange?.(totalPages);
     };
 
-    // Calculate visible page range (up to 5 numbers for desktop)
     const getPageNumbers = () => {
         const pages = [];
         const maxVisible = 5;
-        let start = Math.max(1, page - Math.floor(maxVisible / 2));
-        let end = Math.min(totalPages, start + maxVisible - 1);
-
+        let start = Math.max(1, safePage - Math.floor(maxVisible / 2));
+        const end = Math.min(totalPages, start + maxVisible - 1);
         if (end - start + 1 < maxVisible) {
             start = Math.max(1, end - maxVisible + 1);
         }
-
-        for (let i = start; i <= end; i++) {
+        for (let i = start; i <= end; i += 1) {
             pages.push(i);
         }
         return pages;
     };
 
+    if (compact) {
+        return (
+            <div className={`flex items-center justify-between gap-2 px-3 py-2 bg-surface border-t border-border text-[11px] text-text-2 select-none shrink-0 w-full ${className}`}>
+                <span className="truncate">
+                    <strong className="font-semibold text-text-1">{startRecord}</strong>–
+                    <strong className="font-semibold text-text-1">{endRecord}</strong> of{' '}
+                    <strong className="font-semibold text-text-1">{safeTotal}</strong>
+                </span>
+                <div className="flex items-center gap-1 shrink-0">
+                    <button
+                        type="button"
+                        aria-label="Previous page"
+                        onClick={handlePrevious}
+                        disabled={safePage <= 1 || loading}
+                        className="p-1.5 rounded-lg border border-border text-text-1 hover:bg-surface-elevated disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                        <ChevronLeft size={14} />
+                    </button>
+                    <span className="px-1.5 font-medium text-text-1 tabular-nums">
+                        {safePage}/{totalPages}
+                    </span>
+                    <button
+                        type="button"
+                        aria-label="Next page"
+                        onClick={handleNext}
+                        disabled={safePage >= totalPages || loading}
+                        className="p-1.5 rounded-lg border border-border text-text-1 hover:bg-surface-elevated disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    >
+                        <ChevronRight size={14} />
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
     return (
-        <div className={`flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-4 px-3 sm:px-6 py-2.5 sm:py-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 select-none shrink-0 w-full overflow-hidden ${className}`}>
+        <div className={`flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-4 px-3 sm:px-6 py-2.5 sm:py-3 bg-surface border-t border-border text-xs text-text-2 select-none shrink-0 w-full overflow-hidden ${className}`}>
             {/* Record summary & Page size selector */}
             <div className="flex items-center justify-between sm:justify-start gap-3 w-full sm:w-auto text-[11px] sm:text-xs">
                 <span className="truncate">
-                    Showing <strong className="font-semibold text-slate-900 dark:text-slate-200">{startRecord}</strong>–
-                    <strong className="font-semibold text-slate-900 dark:text-slate-200">{endRecord}</strong> of{' '}
-                    <strong className="font-semibold text-slate-900 dark:text-slate-200">{totalCount}</strong>
+                    Showing <strong className="font-semibold text-text-1">{startRecord}</strong>–
+                    <strong className="font-semibold text-text-1">{endRecord}</strong> of{' '}
+                    <strong className="font-semibold text-text-1">{safeTotal}</strong>
                 </span>
 
                 {onPageSizeChange && (
                     <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="hidden md:inline text-slate-400">Rows:</span>
+                        <span className="hidden md:inline text-text-2">Rows:</span>
                         <select
-                            value={pageSize}
+                            aria-label="Rows per page"
+                            value={safePageSize}
                             onChange={(e) => onPageSizeChange(Number(e.target.value))}
                             disabled={loading}
-                            className="bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-1.5 py-0.5 sm:px-2 sm:py-1 text-[11px] sm:text-xs text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                            className="bg-surface-elevated border border-border rounded-lg px-1.5 py-0.5 sm:px-2 sm:py-1 text-[11px] sm:text-xs text-text-1 focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
                         >
                             {pageSizeOptions.map((opt) => (
                                 <option key={opt} value={opt}>
@@ -79,43 +116,46 @@ export const Pagination = ({
 
             {/* Navigation buttons */}
             <div className="flex items-center justify-center gap-1 w-full sm:w-auto shrink-0">
-                {/* First Page (Desktop) */}
                 <button
+                    type="button"
+                    aria-label="First page"
                     onClick={handleFirst}
-                    disabled={page <= 1 || loading}
-                    className="hidden md:inline-flex p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    disabled={safePage <= 1 || loading}
+                    className="hidden md:inline-flex p-1.5 rounded-lg border border-border text-text-1 hover:bg-surface-elevated disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     title="First page"
                 >
                     <ChevronsLeft size={14} />
                 </button>
 
-                {/* Previous Page */}
                 <button
+                    type="button"
+                    aria-label="Previous page"
                     onClick={handlePrevious}
-                    disabled={page <= 1 || loading}
-                    className="p-1 sm:p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1 px-2 text-xs font-semibold"
+                    disabled={safePage <= 1 || loading}
+                    className="p-1.5 rounded-lg border border-border text-text-1 hover:bg-surface-elevated disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center gap-1 px-2 text-xs font-medium"
                     title="Previous page"
                 >
                     <ChevronLeft size={14} />
-                    <span className="hidden xs:inline">Prev</span>
+                    <span className="hidden sm:inline">Prev</span>
                 </button>
 
-                {/* Mobile Compact Page Indicator */}
-                <span className="inline-flex sm:hidden px-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    {page} / {totalPages}
+                <span className="inline-flex sm:hidden px-2 text-[11px] font-semibold text-text-1 tabular-nums">
+                    {safePage} / {totalPages}
                 </span>
 
-                {/* Desktop Numeric Pages */}
                 <div className="hidden sm:flex items-center gap-1 mx-1">
                     {getPageNumbers().map((num) => (
                         <button
                             key={num}
-                            onClick={() => onPageChange(num)}
+                            type="button"
+                            aria-label={`Page ${num}`}
+                            aria-current={num === safePage ? 'page' : undefined}
+                            onClick={() => onPageChange?.(num)}
                             disabled={loading}
-                            className={`min-w-[28px] h-7 px-2 rounded-lg font-medium text-xs transition-colors ${
-                                num === page
-                                    ? 'bg-indigo-600 text-white shadow-sm'
-                                    : 'border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                            className={`min-w-[28px] h-7 px-2 rounded-lg font-medium text-xs transition-colors tabular-nums ${
+                                num === safePage
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'border border-border hover:bg-surface-elevated text-text-1'
                             }`}
                         >
                             {num}
@@ -123,22 +163,24 @@ export const Pagination = ({
                     ))}
                 </div>
 
-                {/* Next Page */}
                 <button
+                    type="button"
+                    aria-label="Next page"
                     onClick={handleNext}
-                    disabled={page >= totalPages || loading}
-                    className="p-1 sm:p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1 px-2 text-xs font-semibold"
+                    disabled={safePage >= totalPages || loading}
+                    className="p-1.5 rounded-lg border border-border text-text-1 hover:bg-surface-elevated disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center gap-1 px-2 text-xs font-medium"
                     title="Next page"
                 >
-                    <span className="hidden xs:inline">Next</span>
+                    <span className="hidden sm:inline">Next</span>
                     <ChevronRight size={14} />
                 </button>
 
-                {/* Last Page (Desktop) */}
                 <button
+                    type="button"
+                    aria-label="Last page"
                     onClick={handleLast}
-                    disabled={page >= totalPages || loading}
-                    className="hidden md:inline-flex p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    disabled={safePage >= totalPages || loading}
+                    className="hidden md:inline-flex p-1.5 rounded-lg border border-border text-text-1 hover:bg-surface-elevated disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     title="Last page"
                 >
                     <ChevronsRight size={14} />

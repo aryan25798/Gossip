@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
 import { adminService } from '../../services/adminService';
 import { useAuth } from '../../contexts/AuthContext';
@@ -8,8 +8,7 @@ import { ConfirmModal } from '../ui/ConfirmModal';
 import { Avatar } from '../ui/Avatar';
 import { format } from 'date-fns';
 import {
-    Search, Filter, Shield, ShieldAlert, Trash2, RefreshCw,
-    MapPin, UserCheck, UserX, ArrowUpDown, ChevronDown, Download, Check, Eye
+    Search, Trash2, RefreshCw, UserCheck, UserX, ArrowUpDown, Download, Eye, AlertTriangle, X
 } from 'lucide-react';
 
 export const UserRegistry = ({ onOpenDossier }) => {
@@ -18,9 +17,11 @@ export const UserRegistry = ({ onOpenDossier }) => {
     // Data & Pagination State
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(20);
     const [totalCount, setTotalCount] = useState(0);
+    const reqSeqRef = useRef(0);
 
     // Filters & Sorting
     const [searchTerm, setSearchTerm] = useState('');
@@ -62,7 +63,9 @@ export const UserRegistry = ({ onOpenDossier }) => {
 
     // Fetch users from server
     const fetchUsers = useCallback(async () => {
+        const seq = ++reqSeqRef.current;
         setLoading(true);
+        setError(null);
         try {
             const res = await adminService.getUsersPaginated({
                 page,
@@ -74,12 +77,19 @@ export const UserRegistry = ({ onOpenDossier }) => {
                 sortOrder
             });
 
-            setUsers(res.users);
-            setTotalCount(res.totalCount);
+            if (seq !== reqSeqRef.current) return;
+            const list = Array.isArray(res.users) ? res.users : [];
+            const total = Number(res.totalCount || 0);
+            setUsers(list);
+            setTotalCount(total);
+            if (list.length === 0 && total > 0 && page > 1) {
+                setPage((p) => Math.max(1, p - 1));
+            }
         } catch (err) {
-            console.error('[UserRegistry] Fetch error:', err);
+            if (seq !== reqSeqRef.current) return;
+            setError(err.message || 'Failed to load user directory.');
         } finally {
-            setLoading(false);
+            if (seq === reqSeqRef.current) setLoading(false);
         }
     }, [page, pageSize, debouncedSearch, roleFilter, statusFilter, sortBy, sortOrder]);
 
@@ -294,14 +304,25 @@ export const UserRegistry = ({ onOpenDossier }) => {
                 <div className="flex flex-col sm:flex-row gap-2 sm:gap-3">
                     {/* Search */}
                     <div className="relative flex-1 min-w-0">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-2 pointer-events-none" size={15} />
                         <input
                             type="text"
+                            aria-label="Search users"
                             placeholder="Search by name, email, or user ID..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full pl-9 pr-4 py-2 bg-surface-elevated/80 border border-border rounded-xl text-xs text-text-1 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all shadow-sm"
+                            className="w-full pl-9 pr-8 py-2 bg-surface-elevated/80 border border-border rounded-xl text-xs text-text-1 placeholder:text-text-2/70 focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all"
                         />
+                        {searchTerm && (
+                            <button
+                                type="button"
+                                aria-label="Clear search"
+                                onClick={() => setSearchTerm('')}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-md text-text-2 hover:text-text-1"
+                            >
+                                <X size={13} />
+                            </button>
+                        )}
                     </div>
 
                     {/* Role & Status Filter */}
@@ -335,6 +356,18 @@ export const UserRegistry = ({ onOpenDossier }) => {
                         </select>
                     </div>
                 </div>
+
+                {error && (
+                    <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <AlertTriangle size={14} className="shrink-0" />
+                            <span className="break-words">{error}</span>
+                        </div>
+                        <button type="button" onClick={fetchUsers} className="font-semibold underline shrink-0">
+                            Retry
+                        </button>
+                    </div>
+                )}
 
                 {/* Bulk Action Toolbar */}
                 <BulkActionToolbar
@@ -427,16 +460,17 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                         key={user.id}
                                         onClick={() => onOpenDossier && onOpenDossier(user)}
                                         className={`group cursor-pointer hover:bg-surface-elevated/60 transition-colors ${
-                                            isSelected ? 'bg-indigo-50/50 dark:bg-indigo-950/20' : ''
+                                            isSelected ? 'bg-primary/5' : ''
                                         }`}
                                     >
                                         {/* Checkbox */}
                                         <td className="py-3.5 px-4" onClick={(e) => e.stopPropagation()}>
                                             <input
                                                 type="checkbox"
+                                                aria-label={`Select ${user.display_name || user.email || 'user'}`}
                                                 checked={isSelected}
                                                 onChange={() => handleToggleSelect(user.id)}
-                                                className="w-4 h-4 rounded text-indigo-600 border-slate-300 dark:border-slate-700 focus:ring-indigo-500 cursor-pointer"
+                                                className="w-4 h-4 rounded accent-primary border-border cursor-pointer"
                                             />
                                         </td>
 
@@ -470,7 +504,7 @@ export const UserRegistry = ({ onOpenDossier }) => {
                                         <td className="py-3.5 px-4">
                                             <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                                                 user.role === 'admin' || user.role === 'superAdmin'
-                                                    ? 'bg-indigo-50 dark:bg-indigo-950/60 text-primary border border-indigo-200 dark:border-indigo-800'
+                                                    ? 'bg-primary/10 text-primary border border-primary/20'
                                                     : 'bg-surface-elevated text-text-2'
                                             }`}>
                                                 {user.role || 'user'}

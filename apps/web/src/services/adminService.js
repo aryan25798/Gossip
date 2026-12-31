@@ -60,6 +60,7 @@ export const adminService = {
             active24hRes,
             newUsersRes,
             chatsRes,
+            groupsRes,
             messagesRes,
             callsRes,
             pendingReportsRes,
@@ -69,9 +70,10 @@ export const adminService = {
             supabase.from('users').select('*', { count: 'exact', head: true }).gte('last_seen_at', yesterday),
             supabase.from('users').select('*', { count: 'exact', head: true }).gte('created_at', pastDate),
             supabase.from('conversations').select('*', { count: 'exact', head: true }),
+            supabase.from('conversations').select('*', { count: 'exact', head: true }).eq('type', 'group'),
             supabase.from('messages').select('*', { count: 'exact', head: true }),
             supabase.from('calls').select('*', { count: 'exact', head: true }),
-            supabase.from('message_reports').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
+            supabase.from('message_reports').select('*', { count: 'exact', head: true }).in('status', ['pending', 'open']),
             supabase.from('users').select('*', { count: 'exact', head: true }).eq('deletion_requested', true),
         ]);
         const dbLatencyMs = Math.round(performance.now() - dbProbeStart);
@@ -103,6 +105,7 @@ export const adminService = {
             activeUsers24h: active24hRes.count || 0,
             newUsersRange: newUsersRes.count || 0,
             totalChats: chatsRes.count || 0,
+            totalGroups: groupsRes.count || 0,
             totalMessages: messagesRes.count || 0,
             totalCalls: callsRes.count || 0,
             pendingReports: pendingReportsRes.count || 0,
@@ -346,6 +349,21 @@ export const adminService = {
         return data;
     },
 
+    dismissDeletionRequest: async (userId, reason = '') => {
+        if (isApiConfigured) {
+            return apiRequest(`/admin/users/${userId}/dismiss-deletion`, {
+                method: 'POST',
+                body: reason ? { reason } : {},
+            });
+        }
+        const { error } = await supabase
+            .from('users')
+            .update({ deletion_requested: false, updated_at: new Date().toISOString() })
+            .eq('id', userId);
+        if (error) throw error;
+        return { dismissed: true, userId };
+    },
+
     // ----------------------------------------------------
     // 5. Account Erasure (Single & Bulk)
     // ----------------------------------------------------
@@ -396,7 +414,11 @@ export const adminService = {
                 message:messages(id, content, media_url, message_type, created_at)`,
                 { count: 'exact' }
             );
-        if (status && status !== 'all') query = query.eq('status', status);
+        if (status && status !== 'all') {
+            if (status === 'pending') query = query.in('status', ['pending', 'open']);
+            else if (status === 'rejected') query = query.eq('status', 'dismissed');
+            else query = query.eq('status', status);
+        }
         if (category && category !== 'all') query = query.eq('category', category);
         if (priority && priority !== 'all') query = query.eq('priority', priority);
 
@@ -798,12 +820,13 @@ export const adminService = {
         }
     },
 
-    getAuditLogsPaginated: async ({ page = 1, pageSize = 20, action = 'all' }) => {
+    getAuditLogsPaginated: async ({ page = 1, pageSize = 20, action = 'all', search = '' }) => {
         if (isApiConfigured) {
             const qs = new URLSearchParams({
                 page: String(page),
                 pageSize: String(pageSize),
                 ...(action && action !== 'all' ? { action } : {}),
+                ...(search && search.trim() ? { search: search.trim() } : {}),
             });
             const res = await apiRequest(`/admin/audit-logs?${qs.toString()}`);
             return {
@@ -819,6 +842,10 @@ export const adminService = {
         const to = from + pageSize - 1;
         let query = supabase.from('admin_audit_logs').select('*', { count: 'exact' });
         if (action && action !== 'all') query = query.eq('action', action);
+        if (search && search.trim()) {
+            const term = `%${search.trim()}%`;
+            query = query.or(`admin_email.ilike.${term},target_id.ilike.${term},action.ilike.${term}`);
+        }
 
         const { data, count, error } = await query
             .order('created_at', { ascending: false })
